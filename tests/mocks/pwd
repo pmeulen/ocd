@@ -1,0 +1,20 @@
+#!/bin/bash
+# Fake pwd for the ocd tests (ocd runs "env pwd -P", see physical_dir in lib/common.bash): the
+# current directory as a case-insensitive filesystem (macOS) spells it, also when it was entered
+# with other casing. The test machine's filesystem is case-sensitive, so a test stands in for
+# "the same directory, typed differently" with a directory of its own, and maps it to the name
+# on disk in $MOCK_DIR/pwd_case: one "<as typed><TAB><on disk>" per line. Directories inside a
+# mapped one are mapped too. Without a mapping it prints the directory itself.
+set -u
+: "${MOCK_DIR:?MOCK_DIR must be set}"
+dir=$(builtin pwd -P)
+if [ -f "$MOCK_DIR/pwd_case" ]; then
+    while IFS=$'\t' read -r typed ondisk; do
+        case "$dir/" in
+            "$typed"/*)
+                dir=$ondisk${dir#"$typed"}
+                break ;;
+        esac
+    done < "$MOCK_DIR/pwd_case"
+fi
+printf '%s\n' "$dir"

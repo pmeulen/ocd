@@ -1,0 +1,41 @@
+# Run dev/check (shellcheck, dev/globals-map, the tests) on macOS, the only platform ocd targets.
+# This covers what the agent container can't: the BSD userland (readlink, sed, od, base64, stat,
+# ...) and /bin/bash 3.2 next to a newer Homebrew bash. Docker isn't available on these runners
+# (no nested virtualization), so the Dockerfiles are covered by the manual smoke test only.
+name: test
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+# Read the code, nothing else.
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR makes the older run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Install shellcheck and GNU parallel
+        run: brew install shellcheck parallel
+      - name: Show the tool versions
+        run: |
+          sw_vers
+          /bin/bash --version | head -1
+          shellcheck --version | grep '^version'
+          /usr/bin/python3 --version
+      # The runner image has a Homebrew bash 5 first on PATH; a stock Mac has only /bin/bash 3.2.
+      # /bin and /usr/bin first makes "bash" and "#!/usr/bin/env bash" resolve to 3.2, while
+      # shellcheck and parallel are still found in Homebrew's directory further down.
+      - name: dev/check with the macOS bash 3.2
+        run: PATH=/bin:/usr/bin:$PATH dev/check

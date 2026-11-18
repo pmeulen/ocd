@@ -1,0 +1,6 @@
+// service.json holds the password that is used for authentication between the opencode client and service running in
+// the container. A random service password is generated when ocd is installed
+// This file is mounted read-only into the containers from ~/.ocd/config/opencode/ on the host
+{
+  "password": "@PASSWORD@"
+}

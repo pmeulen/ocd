@@ -1,0 +1,52 @@
+#!/bin/bash
+# ocd — run a coding agent (opencode or Claude Code) in a Docker container that only sees your project folder.
+# This isolates the agent from your Mac, but it is not a perfect sandbox (see SECURITY).
+# Requires macOS and Docker Desktop.
+#
+# Getting started: in your project run "ocd setup", then "ocd secret add <ENV_VAR>" for your API key, then "ocd run".
+#
+# <commands: "ocd help" lists them here, from CLI_COMMANDS in lib/cli.bash>
+#
+# <dir> is the project directory; it defaults to the current directory.
+# Arguments after "--" go to the agent, bash or docker build, e.g. "ocd run -- --continue".
+# "ocd -v <command>" also shows the errors of commands whose failure ocd expects and handles, and
+# where in ocd an error came from.
+#
+# A project's ".ocd" file (created by "ocd setup") holds only its id; keep it out of git. The id is the key to the
+# project's settings and agent data in $OCD/projects. The shared agent configuration is in $OCD/config.
+#
+# SECURITY
+#
+# An ocd container is a barrier, not a perfect sandbox. The agent in it has:
+# - write access to your project dir; its .git repositories are read-only, but not one it creates (git on
+#   your Mac runs the hooks and commands in a repository's config)
+# - access to the network: the internet, your local network and services, and your VPN
+# - read access to the API keys you enable with "ocd secret"
+# - read access to the shared agent configuration and any credentials you store there
+#
+# Read $OCD/docs/GETTING_STARTED.md, $OCD/docs/MANUAL.md and $OCD/docs/SECURITY.md for more.
+
+set -euo pipefail
+
+# Find the directory ocd is installed in (the parent of bin/), following symlinks
+# so that a symlink to bin/ocd (e.g. in /usr/local/bin) works. No "readlink -f":
+# it is missing on older macOS.
+OCD_SCRIPT=${BASH_SOURCE[0]}
+while [ -L "$OCD_SCRIPT" ]; do
+    _link=$(readlink "$OCD_SCRIPT")
+    case "$_link" in
+        /*) OCD_SCRIPT=$_link ;;
+        *)  OCD_SCRIPT=$(dirname "$OCD_SCRIPT")/$_link ;;
+    esac
+done
+# CDPATH cleared: with it, cd may go to another directory of that name, and prints where it went.
+OCD_ROOT=$(CDPATH='' cd -P -- "$(dirname "$OCD_SCRIPT")/.." && pwd)
+unset _link
+
+for _lib in common agents settings project registry gitdirs secrets container image cmd_setup cmd_status cmd_image cmd_project cmd_prune cmd_run cmd_stop cmd_secret cli; do
+    # shellcheck source=/dev/null
+    . "$OCD_ROOT/lib/$_lib.bash"
+done
+unset _lib
+
+main "$@"

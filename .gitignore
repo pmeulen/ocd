@@ -1,0 +1,6 @@
+.ocd
+# macOS and IDE files
+.DS_Store
+.idea/
+# Local clones of other projects (e.g. opencode) to read while developing
+/references/

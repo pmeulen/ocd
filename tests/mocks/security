@@ -1,0 +1,63 @@
+#!/bin/bash
+# Fake macOS "security" keychain tool for the ocd tests.
+# The keychain is $MOCK_DIR/keychain: one "service<TAB>account<TAB>value" line per item.
+# Every invocation is logged to $MOCK_DIR/calls as "security<TAB>arg...".
+# add-generic-password takes -w only last and without a value: like the real tool it then prompts
+# (on stderr) and reads the value twice from stdin, and fails when they differ. A value after -w
+# fails, so that ocd never puts a secret in an argument list.
+# When $MOCK_DIR/keychain_error exists, lookups and deletes fail as with a locked keychain,
+# with the exit status in that file (any status other than 44, "not found").
+set -u
+: "${MOCK_DIR:?MOCK_DIR must be set}"
+kc=$MOCK_DIR/keychain
+touch "$kc"
+
+cmd=${1:-}; shift || true
+service='' account='' value='' again='' want_w=0
+line="security	$cmd"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -s) service=$2; line="$line	-s	$2"; shift ;;
+        -a) account=$2; line="$line	-a	$2"; shift ;;
+        -l) line="$line	-l	$2"; shift ;;  # the label Keychain Access shows; not stored
+        -w) [ "$cmd" != add-generic-password ] || [ $# -eq 1 ] \
+                || { echo "mock security: value passed in argv" >&2; exit 1; }
+            want_w=1; line="$line	-w" ;;
+        *)  line="$line	$1" ;;
+    esac
+    shift
+done
+printf '%s\n' "$line" >> "$MOCK_DIR/calls"
+
+find_item() { grep -m1 "^$service	$account	" "$kc"; }
+drop_item() { grep -v "^$service	$account	" "$kc" > "$kc.tmp" || true; mv "$kc.tmp" "$kc"; }
+
+if [ -f "$MOCK_DIR/keychain_error" ] && [ "$cmd" != add-generic-password ]; then
+    echo "security: SecKeychainSearchCopyNext: User interaction is not allowed." >&2
+    exit "$(cat "$MOCK_DIR/keychain_error")"
+fi
+
+case "$cmd" in
+    find-generic-password)
+        item=$(find_item) || { echo "security: The specified item could not be found in the keychain." >&2; exit 44; }
+        if [ "$want_w" = 1 ]; then printf '%s\n' "${item#*	*	}"; else echo "keychain item $service/$account"; fi ;;
+    add-generic-password)
+        [ "$want_w" = 1 ] || { echo "mock security: add-generic-password without -w" >&2; exit 1; }
+        printf 'password data for new item: ' >&2
+        IFS= read -r value || true
+        printf '\nretype password for new item: ' >&2
+        IFS= read -r again || true
+        echo >&2
+        [ "$value" = "$again" ] || { echo "passwords don't match" >&2; exit 1; }
+        drop_item
+        printf '%s\t%s\t%s\n' "$service" "$account" "$value" >> "$kc" ;;
+    delete-generic-password)
+        find_item >/dev/null || { echo "security: The specified item could not be found in the keychain." >&2; exit 44; }
+        drop_item
+        # Like the real tool: dump the deleted item's attributes, then confirm.
+        printf 'keychain: "%s"\nclass: "genp"\nattributes:\n    "acct"<blob>="%s"\n    "svce"<blob>="%s"\n' \
+            "$HOME/Library/Keychains/login.keychain-db" "$account" "$service"
+        echo "password has been deleted." >&2 ;;
+    *)
+        echo "mock security: unsupported command: $cmd" >&2; exit 1 ;;
+esac

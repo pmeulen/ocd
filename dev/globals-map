@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Map the result globals of lib/*.bash: which function sets them and which reads them.
+
+bash 3.2 has no namerefs, so ocd's functions return results in globals (see "Bash 3.2" in
+DEVELOPMENT.md). A result global is an upper-case variable that a function assigns without
+declaring it local. Not result globals: the constants and settings assigned at the top level
+of a lib, the command-line settings that lib/cli.bash parses (OCD_ARGS, OCD_PROJECT_ARG, ...),
+and environment prefixes such as "IFS= read" or "HOME=/x cmd".
+
+    dev/globals-map           check the conventions of "Bash 3.2" in DEVELOPMENT.md; prints
+                              each violation and exits 1 when there are any:
+                              - a read of a result global that the function neither sets
+                                itself (or through a function it calls) nor declares with
+                                requires_globals
+                              - a setting (OCD_*, DEFAULT_*) assigned in a function outside
+                                lib/cli.bash
+                              - a result family (the prefix up to the first "_") set in more
+                                than one lib (unless listed in SHARED_FAMILIES)
+                              - a building block that reads PROJECT_*: only lib/project.bash
+                                and the commands (lib/cmd_*.bash) may
+    dev/globals-map --map     per global: the functions (and libs) that set it and read it
+
+                              - a read of a result global on a line before the function
+                                first sets it (itself or through a call), without
+                                requires_globals: that read gets the caller's value
+A rough tool, good enough to guide a refactor, not a parser:
+- Order is the order of the lines, not of the control flow: a set in one branch of an if
+  covers a read after the if, and a loop that reads at the top what it sets at the bottom is
+  reported. A read and a set on the same line count as in order.
+- A global read in a subshell after its setter ran there counts as set by the function.
+- Statements are split on ; && || | then do else, after collapsing quotes and $(...).
+"""
+import collections
+import glob
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NAME = r'[A-Z][A-Z0-9_]*'
+FUNC = re.compile(r'^([a-z_][a-z0-9_]*)\(\)\s*\{(.*)$')
+SETTING = re.compile(r'^(?:OCD|DEFAULT)_')
+# Families that more than one lib may set, with the reason. None at the moment: even PROJECT_*,
+# the current project, is set in lib/project.bash only.
+SHARED_FAMILIES = {}
+
+
+def logical_lines(path):
+    """The lines of <path>, with backslash-continued lines joined."""
+    buf = ''
+    for line in open(path):
+        line = line.rstrip('\n')
+        if line.endswith('\\'):
+            buf += line[:-1] + ' '
+            continue
+        yield buf + line
+        buf = ''
+    if buf:
+        yield buf
+
+
+VALUE = r"""(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\((?:[^()]|\([^()]*\))*\)|\((?:[^()]|\([^()]*\))*\)|[^\s;|&]+)?"""
+ASSIGN = re.compile(r'(' + NAME + r')(?:\[[^]]*\])?\+?=' + VALUE + r'\s*')
+
+
+def assignments(line):
+    """The variables a line assigns as statements of their own, not as an environment prefix
+    of a command (IFS= read ...) or as part of an argument (--build-arg BASE=...)."""
+    out = set()
+    # Collapse what can hold separators: command substitutions (one level of nesting) and quotes.
+    line = re.sub(r'\$\((?:[^()]|\([^()]*\))*\)', '$()', line)
+    line = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+    for stmt in re.split(r'\s*(?:;;?|&&|\|\||\||\bthen\b|\bdo\b|\belse\b)\s*', line):
+        stmt = re.sub(r'^[^\s()]*\)\s*', '', stmt.strip())    # a case pattern: "agent) ..."
+        stmt = re.sub(r'^(?:local|export|readonly|declare(?:\s+-\w+)*)\s+', '', stmt)
+        names, pos = set(), 0
+        while True:
+            m = ASSIGN.match(stmt, pos)
+            if not m:
+                break
+            names.add(m.group(1))
+            pos = m.end()
+        if names and pos >= len(stmt.rstrip()):
+            out |= names
+    return out
+
+
+def parse():
+    bodies, lib_of, toplevel = {}, {}, set()
+    for path in sorted(glob.glob(os.path.join(ROOT, 'lib', '*.bash'))):
+        lib = os.path.basename(path)
+        fn = None
+        for line in logical_lines(path):
+            m = FUNC.match(line)
+            if m:
+                fn = m.group(1)
+                bodies[fn], lib_of[fn] = [], lib
+                rest = m.group(2).strip()
+                if rest.endswith('}'):          # one-line function
+                    bodies[fn].append(rest[:-1])
+                    fn = None
+                continue
+            if fn is None:
+                m = re.match(r'^(' + NAME + r')\+?=', line)
+                if m:
+                    toplevel.add(m.group(1))
+                continue
+            if line.startswith('}'):
+                fn = None
+                continue
+            if not line.strip().startswith('#'):
+                bodies[fn].append(line)
+    return bodies, lib_of, toplevel
+
+
+def analyse(bodies, lib_of, toplevel):
+    sets, reads, requires, calls = (collections.defaultdict(set) for _ in range(4))
+    # Per function, the first line (index in the body) of each read, set and call.
+    first_read, first_set, first_call = (collections.defaultdict(dict) for _ in range(3))
+    names = set(bodies)
+    for fn, lines in bodies.items():
+        local = set()
+        for i, line in enumerate(lines):
+            line = re.sub(r"'[^']*'", "''", line)   # no expansions inside single quotes
+            m = re.search(r'\brequires_globals\s+(.*)', line)
+            if m:
+                requires[fn] |= set(re.findall(NAME, m.group(1)))
+                continue
+            for m in re.finditer(r'\blocal\s+([^;|&]*)', line):
+                local |= set(re.findall(r'(?:^|\s)(' + NAME + r')(?==|\s|$)', m.group(1)))
+            line_sets = assignments(line)
+            for m in re.finditer(r'\bread\s+(?:-[a-z]+\s+)*((?:' + NAME + r'\s*)+)', line):
+                line_sets |= set(re.findall(NAME, m.group(1)))
+            for m in re.finditer(r'printf -v "?\$?(' + NAME + ')', line):
+                line_sets.add(m.group(1))
+            line_reads = set(re.findall(r'\$\{?[!#]?(' + NAME + ')', line))
+            line_calls = {w for w in re.findall(r'[a-z_][a-z0-9_]*', line) if w in names and w != fn}
+            for found, all_, first in ((line_sets, sets, first_set), (line_reads, reads, first_read),
+                                       (line_calls, calls, first_call)):
+                all_[fn] |= found
+                for x in found:
+                    first[fn].setdefault(x, i)
+        sets[fn] -= local
+        reads[fn] -= local
+    # The command line is parsed into settings before the command runs (lib/cli.bash).
+    settings = toplevel.union(*(sets[f] for f in bodies if lib_of[f] == 'cli.bash'))
+    # A setting assigned elsewhere is a violation (see main), not a result global.
+    result = {g for g in set().union(*sets.values()) - settings if not SETTING.match(g)}
+    order = first_read, first_set, first_call
+    return sets, reads, requires, calls, result, order
+
+
+def transitive_sets(fn, sets, calls, seen=None):
+    seen = set() if seen is None else seen
+    if fn in seen:
+        return set()
+    seen.add(fn)
+    out = set(sets[fn])
+    for callee in calls[fn]:
+        out |= transitive_sets(callee, sets, calls, seen)
+    return out
+
+
+def first_setting(fn, g, sets, calls, order):
+    """The first line of <fn> that sets <g>, itself or through a call; None if none does."""
+    _, first_set, first_call = order
+    lines = [first_set[fn][g]] if g in first_set[fn] else []
+    lines += [first_call[fn][c] for c in calls[fn] if g in transitive_sets(c, sets, calls)]
+    return min(lines) if lines else None
+
+
+def main():
+    bodies, lib_of, toplevel = parse()
+    sets, reads, requires, calls, result, order = analyse(bodies, lib_of, toplevel)
+    if sys.argv[1:] == ['--map']:
+        for g in sorted(result):
+            setters = sorted(f'{lib_of[f]}:{f}' for f in bodies if g in sets[f])
+            readers = sorted(f'{lib_of[f]}:{f}' for f in bodies if g in reads[f] and g not in sets[f])
+            print(g)
+            print('    set by:  ' + ' '.join(setters))
+            print('    read by: ' + (' '.join(readers) or '-'))
+        return 0
+    if sys.argv[1:]:
+        print(__doc__, file=sys.stderr)
+        return 2
+    problems = []
+    for fn in bodies:
+        missing = (reads[fn] & result) - transitive_sets(fn, sets, calls) - requires[fn]
+        if missing:
+            problems.append(f'{lib_of[fn]}:{fn}: reads {" ".join(sorted(missing))} without requires_globals')
+        early = sorted(g for g in (reads[fn] & result) - missing - requires[fn]
+                       if order[0][fn][g] < first_setting(fn, g, sets, calls, order))
+        if early:
+            problems.append(f'{lib_of[fn]}:{fn}: reads {" ".join(early)} before it sets it, '
+                            'without requires_globals')
+        if lib_of[fn] != 'cli.bash':
+            for g in sorted(g for g in sets[fn] if SETTING.match(g)):
+                problems.append(f'{lib_of[fn]}:{fn}: assigns the setting {g}; only lib/cli.bash may')
+    libs_of_family = collections.defaultdict(set)
+    for fn in bodies:
+        for g in sets[fn] & result:
+            libs_of_family[g.split('_')[0]].add(lib_of[fn])
+    for family, libs in sorted(libs_of_family.items()):
+        if len(libs) > 1 and family not in SHARED_FAMILIES:
+            problems.append(f'{family}_*: set in {" ".join(sorted(libs))}; a family belongs to one lib')
+    for fn in bodies:
+        lib = lib_of[fn]
+        if lib == 'project.bash' or lib.startswith('cmd_'):
+            continue
+        for g in sorted(g for g in reads[fn] if g.startswith('PROJECT_') and g in result):
+            problems.append(f'{lib}:{fn}: reads {g}; only lib/project.bash and the commands may')
+    for p in problems:
+        print(p)
+    return 1 if problems else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

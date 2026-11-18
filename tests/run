@@ -1,0 +1,23 @@
+#!/bin/bash
+# Run the ocd test suite with the bats: tests/run [bats options] [test files]
+# e.g. tests/run                 all tests
+#      tests/run tests/run.bats  one file
+#      tests/run -f secret       tests whose name matches "secret"
+#      tests/run -j 1            serially
+# With GNU parallel installed, tests run in parallel (bats --jobs): twice the number of CPUs,
+# as a test mostly waits for processes to start. Without it they run one at a time.
+cd "$(dirname "$0")/.." || exit 1
+has_target=0 has_jobs=0
+for a in "$@"; do
+    case "$a" in
+        *.bats|tests|tests/) has_target=1 ;;
+        -j|--jobs|-j*|--jobs=*) has_jobs=1 ;;
+    esac
+done
+[ "$has_target" = 1 ] || set -- "$@" tests
+# Not just "command -v parallel": moreutils (e.g. Homebrew's) has a different "parallel".
+if [ "$has_jobs" = 0 ] && parallel --version 2>/dev/null | grep 'GNU parallel' >/dev/null; then
+    cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || cpus=4
+    set -- --jobs $((cpus * 2)) "$@"
+fi
+exec tests/bats/bin/bats "$@"

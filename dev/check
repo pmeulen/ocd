@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run every standard check of the checkout: shellcheck, dev/globals-map and the test suite.
+#   dev/check                 all checks
+#   dev/check -f secret       all checks; the arguments go to tests/run (see there)
+# Each check runs even when an earlier one failed, so one run shows all problems. Exits 1 when
+# any check failed.
+cd "$(dirname "$0")/.." || exit 1
+
+failed=
+check() {
+    local name=$1
+    shift
+    printf '\n=== %s\n' "$name"
+    "$@" || failed="$failed $name"
+}
+
+check shellcheck shellcheck -s bash -x bin/ocd lib/*.bash completion/ocd.bash install.sh update.sh \
+    tests/mocks/* tests/test_helper.bash tests/run dev/check
+check globals-map dev/globals-map
+check tests tests/run "$@"
+
+echo
+if [ -n "$failed" ]; then
+    echo "FAILED:$failed"
+    exit 1
+fi
+echo "All checks passed"

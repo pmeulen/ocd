@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake sleep for the ocd tests: logs the call (like the other mocks) and returns at once,
+# so waits (e.g. for a container's removal) don't slow the tests down.
+set -u
+: "${MOCK_DIR:?MOCK_DIR must be set}"
+line='sleep'
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$MOCK_DIR/calls"

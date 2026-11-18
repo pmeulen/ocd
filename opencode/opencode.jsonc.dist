@@ -1,0 +1,5 @@
+// opencode v2 configuration for ocd containers, see https://opencode.ai/docs/config
+// This file is mounted read-only into the containers from ~/.ocd/config/opencode/ on the host
+{
+  "$schema": "https://opencode.ai/config.json"
+}

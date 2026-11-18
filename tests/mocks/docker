@@ -1,0 +1,250 @@
+#!/bin/bash
+# Fake docker for the ocd tests. State lives in $MOCK_DIR:
+#   calls         one line per invocation: the arguments, tab separated
+#   images        names of images that "exist" (one per line)
+#   running       containers that are running, one per line: "name<TAB>ocd.project<TAB>ocd.managed"
+#                 (missing fields are empty labels)
+#   exited        containers that exist but are stopped (kept, not --rm), in the same format
+#   pull_fail     base images for which "docker pull" fails
+#   built_bases   images that were built locally: their .Identity has no Pull
+#   pull_identity/<name>  the repository image <name> was pulled from, when that is not its own
+#                 name (it was tagged locally); <name> as in labels/
+#   no_identity   when present, docker has no .Identity (an older version)
+#   build_fail    when present, "docker build" fails
+#   run_env       for every bare "-e NAME" in "docker run": NAME=<value docker saw>
+#   stopped       "docker ps -a" output: stopped ocd containers, "id<TAB>name<TAB>status" per line
+#   ocd_images    "docker image ls" output: images with ocd's label, "id<TAB>repo:tag" per line;
+#                 "docker build --label ocd.managed=true -t <name>" adds one
+#   labels/<name> the labels of image <name> ("key=value" per line, plus "created=<date>" for
+#                 its .Created); written by "docker build" from its --label args
+#   rmi_fail      images (ref or id) for which "docker rmi" fails
+#   removing      containers that were stopped but whose removal ("docker run --rm") is still in
+#                 progress, one line per "docker inspect" that still finds it: each inspect drops
+#                 one line. While listed, "docker rm" fails and "docker run --name" conflicts
+#   remove_delay  when present, "docker stop" adds this many "removing" lines for the container
+#                 (the removal is asynchronous, as in docker); without it the container is gone
+#   daemon_down   when present, every command fails as docker does without a daemon
+#   fail          docker commands that fail with an error, one per line as their first words
+#                 (e.g. "image ls", "ps"), for errors other than a missing daemon
+# Image names are compared as docker does: "name" is "name:latest".
+#
+# "docker inspect [--type container] [-f <format>] <name>": with the container_owner format (has
+# "ocd.project") it prints managed|project|running, otherwise only its exit status counts.
+#
+# "docker image inspect --format" can't evaluate Go templates; it recognizes the two formats
+# ocd uses (lib/image.bash) and prints their fields in the same order:
+#   IMAGE_INFO_FORMAT (has "ocd.managed"): managed|agent|base|base.digest|created|packages|image
+#   the base version (has "RepoDigests"):  sha256:id-<name>|<repo>@sha256:mock-<name> 
+#   where it was pulled from (has "Identity"): the repository written out in full (docker.io/library/<name>)
+set -u
+: "${MOCK_DIR:?MOCK_DIR must be set}"
+
+line=docker
+for a in "$@"; do line="$line	$a"; done
+printf '%s\n' "$line" >> "$MOCK_DIR/calls"
+
+if [ -f "$MOCK_DIR/daemon_down" ]; then
+    echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+    exit 1
+fi
+if [ -f "$MOCK_DIR/fail" ]; then
+    while IFS= read -r f; do
+        case " $* " in
+            " $f "*) echo "Error response from daemon: mock failure of '$f'" >&2; exit 1 ;;
+        esac
+    done < "$MOCK_DIR/fail"
+fi
+
+# The repository of a test image written out in full, as docker reports it: the test images are
+# Docker Hub names without a registry.
+full_repo() {
+    local r=${1%%@*}
+    case "${r##*/}" in *:*) r=${r%:*} ;; esac
+    case "$r" in */*) printf 'docker.io/%s' "$r" ;; *) printf 'docker.io/library/%s' "$r" ;; esac
+}
+norm() {
+    case "$1" in
+        *@*) printf '%s' "$1" ;;
+        *) case "${1##*/}" in *:*) printf '%s' "$1" ;; *) printf '%s:latest' "$1" ;; esac ;;
+    esac
+}
+listed() {
+    local want l
+    [ -f "$MOCK_DIR/$1" ] || return 1
+    if [ "$1" = images ]; then
+        want=$(norm "$2")
+        while IFS= read -r l; do [ "$(norm "$l")" != "$want" ] || return 0; done < "$MOCK_DIR/images"
+        return 1
+    fi
+    if [ "$1" = running ] || [ "$1" = exited ]; then
+        awk -F '\t' -v n="$2" '$1 == n { f = 1 } END { exit !f }' "$MOCK_DIR/$1"
+        return
+    fi
+    grep -qxF -- "$2" "$MOCK_DIR/$1"
+}
+# Print the line of container <name> in the running or exited file <file>.
+container_line() { awk -F '\t' -v n="$2" '$1 == n { print; exit }' "$MOCK_DIR/$1"; }
+# Remove container <name> from the running or exited file <file>.
+drop_container() {
+    [ -f "$MOCK_DIR/$1" ] || return 0
+    awk -F '\t' -v n="$2" '$1 != n' "$MOCK_DIR/$1" > "$MOCK_DIR/$1.new"
+    mv "$MOCK_DIR/$1.new" "$MOCK_DIR/$1"
+}
+labels_file() { local n; n=$(norm "$1"); printf '%s/labels/%s' "$MOCK_DIR" "$(printf '%s' "$n" | tr '/:@' '___')"; }
+label() { local f; f=$(labels_file "$1"); [ -f "$f" ] && sed -n "s/^$2=//p" "$f" | head -1; true; }
+
+case "${1:-}" in
+    version)
+        echo "27.3.1"
+        exit 0 ;;
+    build)
+        [ -f "$MOCK_DIR/build_fail" ] && { echo "build failed" >&2; exit 1; }
+        shift
+        tag='' labelled='' labels=''
+        while [ $# -gt 0 ]; do
+            if [ "$1" = -t ]; then tag=$2; shift
+            elif [ "$1" = --label ]; then
+                [ "${2:-}" != ocd.managed=true ] || labelled=1
+                labels="$labels${2:-}
+"
+                shift
+            fi
+            shift
+        done
+        if [ -n "$tag" ]; then
+            listed images "$tag" || echo "$tag" >> "$MOCK_DIR/images"
+            mkdir -p "$MOCK_DIR/labels"
+            printf '%screated=2026-11-20T10:11:12.123456789Z\n' "$labels" > "$(labels_file "$tag")"
+        fi
+        if [ -n "$labelled" ] && [ -n "$tag" ]; then
+            tag=$(norm "$tag")
+            [ -f "$MOCK_DIR/ocd_images" ] && grep -q "	$tag\$" "$MOCK_DIR/ocd_images" \
+                || printf 'id-%s\t%s\n' "$tag" "$tag" >> "$MOCK_DIR/ocd_images"
+        fi
+        exit 0 ;;
+    ps)
+        # docker ps -a --filter label=ocd.managed=true --filter status=... --format ...
+        [ -f "$MOCK_DIR/stopped" ] && cat "$MOCK_DIR/stopped"
+        exit 0 ;;
+    image)
+        case "${2:-}" in
+            inspect)
+                shift 2
+                format=
+                if [ "${1:-}" = --format ]; then format=$2; shift 2; fi
+                # Like docker: a format must use the Go field names (.ID); with JSON names (.Id) the
+                # CLI falls back to the raw JSON, where absent keys (often "Created") are an error.
+                case "$format" in
+                    *'.Id}}'*|*'.Id|'*) echo "template parsing error: map has no entry for key \"Created\"" >&2; exit 1 ;;
+                esac
+                rc=0
+                for ref in "$@"; do
+                    if ! listed images "$ref"; then
+                        echo "Error: No such image: $ref" >&2; rc=1; continue
+                    fi
+                    case "$format" in
+                        '') ;;
+                        *ocd.managed*)
+                            printf '%s|%s|%s|%s|%s|%s|%s\n' "$(label "$ref" ocd.managed)" "$(label "$ref" ocd.agent)" \
+                                "$(label "$ref" ocd.base)" "$(label "$ref" ocd.base.digest)" "$(label "$ref" created)" \
+                                "$(label "$ref" ocd.packages)" "$(label "$ref" ocd.image)" ;;
+                        *RepoDigests*)
+                            repo=${ref%%@*}
+                            case "${repo##*/}" in *:*) repo=${repo%:*} ;; esac
+                            printf 'sha256:id-%s|%s@sha256:mock-%s \n' "$ref" "$repo" "$ref" ;;
+                        *Identity*)
+                            if [ -f "$MOCK_DIR/no_identity" ]; then
+                                echo "template: :1:7: executing \"\" at <.Identity>: can't evaluate field Identity" >&2
+                                exit 1
+                            fi
+                            f=$MOCK_DIR/pull_identity/$(norm "$ref" | tr '/:@' '___')
+                            if listed built_bases "$ref"; then
+                                echo
+                            elif [ -f "$f" ]; then
+                                printf '%s \n' "$(cat "$f")"
+                            else
+                                printf '%s \n' "$(full_repo "$ref")"
+                            fi ;;
+                        *) echo "mock docker: unsupported format: $format" >&2; exit 1 ;;
+                    esac
+                done
+                exit "$rc" ;;
+            ls)
+                [ -f "$MOCK_DIR/ocd_images" ] && cat "$MOCK_DIR/ocd_images"
+                exit 0 ;;
+        esac
+        exit 1 ;;
+    rmi)
+        if listed rmi_fail "$2"; then echo "Error: image is being used" >&2; exit 1; fi
+        exit 0 ;;
+    inspect)
+        # docker inspect [--type container] [-f <format>] <name>
+        shift
+        format=
+        while [ $# -gt 1 ]; do
+            case "$1" in
+                --type) [ "$2" = container ] || { echo "mock docker: unsupported --type $2" >&2; exit 1; }; shift 2 ;;
+                -f|--format) format=$2; shift 2 ;;
+                *) echo "mock docker: unsupported inspect option $1" >&2; exit 1 ;;
+            esac
+        done
+        name=$1
+        # container_owner's format, or none; anything else is not something ocd asks
+        case "$format" in
+            ''|*ocd.project*) ;;
+            *) echo "mock docker: unsupported format: $format" >&2; exit 1 ;;
+        esac
+        if listed running "$name"; then
+            l=$(container_line running "$name") running=true
+        elif listed exited "$name"; then
+            l=$(container_line exited "$name") running=false
+        elif listed removing "$name"; then
+            # drop one line for <name>: the removal makes progress with every inspect
+            awk -v n="$name" '!d && $0 == n { d = 1; next } { print }' "$MOCK_DIR/removing" > "$MOCK_DIR/removing.new"
+            mv "$MOCK_DIR/removing.new" "$MOCK_DIR/removing"
+            l="$name" running=false   # its labels don't matter to ocd while it is being removed
+        else
+            echo "Error: No such container: $name" >&2; exit 1
+        fi
+        IFS='	' read -r _ project managed <<< "$l"
+        [ -z "$format" ] || printf '%s|%s|%s\n' "$managed" "$project" "$running"
+        exit 0 ;;
+    pull)
+        if listed pull_fail "$2"; then echo "pull failed" >&2; exit 1; fi
+        echo "$2" >> "$MOCK_DIR/images"; exit 0 ;;
+    run)
+        shift
+        while [ $# -gt 0 ]; do
+            if [ "$1" = --name ] && { listed running "${2:-}" || listed exited "${2:-}" || listed removing "${2:-}"; }; then
+                echo "docker: Error response from daemon: Conflict. The container name \"/$2\" is already in use." >&2
+                exit 125
+            fi
+            if [ "$1" = -e ] && [[ ${2:-} != *=* ]]; then
+                printf '%s=%s\n' "$2" "${!2-<unset>}" >> "$MOCK_DIR/run_env"
+            fi
+            shift
+        done
+        exit 0 ;;
+    stop)
+        name=${!#}
+        listed running "$name" || { echo "Error: No such container: $name" >&2; exit 1; }
+        drop_container running "$name"
+        if [ -f "$MOCK_DIR/remove_delay" ]; then
+            i=$(cat "$MOCK_DIR/remove_delay")
+            while [ "$i" -gt 0 ]; do echo "$name" >> "$MOCK_DIR/removing"; i=$((i - 1)); done
+        fi
+        exit 0 ;;
+    rm)
+        # docker rm -f <name>
+        name=${!#}
+        if listed removing "$name"; then
+            echo "Error response from daemon: removal of container $name is already in progress" >&2; exit 1
+        fi
+        drop_container running "$name"
+        drop_container exited "$name"
+        exit 0 ;;
+    exec)
+        exit 0 ;;
+esac
+echo "mock docker: unsupported command: $*" >&2
+exit 1

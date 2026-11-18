@@ -1,0 +1,12 @@
+#!/bin/bash
+# Fake date for the ocd tests: a fixed clock for "date -u +%s" (ocd's only use of date), so the
+# age of the mock images (built 2026-11-20, see mock_ocd_image) doesn't depend on when the tests
+# run. The time is in $MOCK_DIR/now (seconds since 1970, see mock_now), else 2026-11-21T00:00:00Z.
+# Any other use (install.sh writes the install time) goes to the real date.
+set -u
+: "${MOCK_DIR:?MOCK_DIR must be set}"
+if [ "$*" = "-u +%s" ]; then
+    if [ -f "$MOCK_DIR/now" ]; then cat "$MOCK_DIR/now"; else echo 1795219200; fi
+    exit 0
+fi
+exec /bin/date "$@"
