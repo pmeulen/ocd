@@ -15,7 +15,7 @@ check() {
 }
 
 check shellcheck shellcheck -s bash -x bin/ocd lib/*.bash completion/ocd.bash install.sh update.sh \
-    tests/mocks/* tests/test_helper.bash tests/run dev/check
+    tests/mocks/* tests/test_helper.bash tests/*.bats tests/run dev/check
 check globals-map dev/globals-map
 check tests tests/run "$@"
 

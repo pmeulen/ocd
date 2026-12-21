@@ -9,9 +9,9 @@ You need macOS with Docker Desktop running.
 ## 1. Install ocd
 
 1. Clone the `ocd` repository.
-2. From the cloned repo run `./install.sh`. This copies `bin/`, `lib/`, `completion/`, `opencode/` and `claude/` into
-  `~/.ocd`, copies the documentation into `~/.ocd/docs`, creates the agent configuration in `~/.ocd/config` and
-  writes `~/.ocd/VERSION`.
+2. From the cloned repo run `./install.sh`. This copies `bin/`, `lib/`, `completion/`, `opencode/`, `claude/` and
+  `codex/` into `~/.ocd`, copies the documentation into `~/.ocd/docs`, creates the agent configuration in
+  `~/.ocd/config` and writes `~/.ocd/VERSION`.
 3. Add `~/.ocd/bin` to your PATH in your `~/.zshrc` (or, for bash, `~/.bash_profile`: the shells that macOS terminals
   open read that one, not `~/.bashrc`); `install.sh` shows the line to add.
 
@@ -36,7 +36,7 @@ ocd setup
 
 Every question has a default, so pressing Enter is fine the first time. Without any ocd images yet, setup builds one
 for you and asks:
-- the **agent**: opencode or Claude Code,
+- the **agent**: opencode, Claude Code or Codex,
 - the **base image**: `debian:stable` by default. Pick one with the development tools your project needs, e.g. the
   right version of node, PHP or Go, pulled or built by you (see
   [Base image requirements](MANUAL.md#base-image-requirements)),
@@ -53,7 +53,8 @@ keep it out of public repositories.
 ## 3. Add your API key
 
 At the end setup tells you how to give the agent its API key. You only do this once per agent: every project with
-that agent uses the same key. ocd keeps the keys in your macOS keychain; never put them in the files in `~/.ocd`.
+that agent uses the same key (Codex's ChatGPT sign-in is the exception, see below). ocd keeps the keys in your macOS
+keychain; never put them in the files in `~/.ocd`.
 
 **opencode**: create a service-account key (oc_sk_...) at https://opencode.ai/console, then:
 
@@ -68,6 +69,17 @@ project, see below). It logs you in with your browser and prints a token (sk-ant
 ocd secret add CLAUDE_CODE_OAUTH_TOKEN
 ```
 
+**Codex** with a ChatGPT plan: Codex asks you to sign in the first time you run it in a project, and keeps the login
+in that project's data, so you sign in once per project. Turn on device code login in ChatGPT's security settings
+first, then choose **Sign in with Device Code** in Codex: the browser sign-in can't reach the container. To pay per
+use with an OpenAI API key instead:
+
+```sh
+ocd secret add OPENAI_API_KEY
+```
+
+Codex then offers the key on its sign-in screen, once per project (see [Codex](MANUAL.md#codex)).
+
 To pay per use with an API key instead, or to choose which agents get a key, see
 [Secrets (API keys)](MANUAL.md#secrets-api-keys). `ocd secret list` shows which keys are stored and enabled.
 
@@ -77,8 +89,9 @@ To pay per use with an API key instead, or to choose which agents get a key, see
 ocd run
 ```
 
-The first start of a claude project asks whether you trust the folder. Pass options to the agent after `--`, e.g.
-`ocd run -- --continue` (opencode) or `ocd run -- --resume` (claude).
+The first start of a claude project, and of a codex project in a git repository, asks whether you trust the folder.
+Pass options to the agent after `--`, e.g. `ocd run -- --continue` (opencode), `ocd run -- --resume` (claude) or
+`ocd run -- resume` (codex).
 
 `ocd` without a command shows the status of the project and what to do next.
 
@@ -130,18 +143,19 @@ them). For a tool that is not a distro package, build your own base image with i
 
 ### Writing prompts in an editor
 
-Both images come with nano, set as `EDITOR`, so you can write a longer prompt in a full editor instead of the agent's
+All images come with nano, set as `EDITOR`, so you can write a longer prompt in a full editor instead of the agent's
 input line. Save and exit nano (Ctrl+O, Enter, Ctrl+X) to put the text back in the prompt, then press Enter to send it.
 
 - **opencode**: press Ctrl+X, then E (Ctrl+X is opencode's "leader" key), or type `/editor`.
 - **Claude Code**: press Ctrl+G.
+- **Codex**: press Ctrl+G.
 
 ### The macOS Terminal
 
 The macOS Terminal app (Terminal.app) has limited support for OSC commands (escape sequences) that both OpenCode and
 Claude use. `ocd` is set up so that both work in the macOS Terminal as well as is feasible, but you will have a much 
 better experience in a terminal like [Ghostty](https://ghostty.org) that supports all the OSC commands that the OpenCode
-(TUI) and Claude Code (Ink) use.
+(TUI) and Claude Code (Ink) use. ocd has no Terminal.app workarounds for Codex yet.
 
 #### Selecting text and mouse support
 In Terminal.app both OpenCode and Claude Code configured take over the mouse by default. That is a trade-off. It makes 

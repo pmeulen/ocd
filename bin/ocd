@@ -1,5 +1,5 @@
 #!/bin/bash
-# ocd — run a coding agent (opencode or Claude Code) in a Docker container that only sees your project folder.
+# ocd — run a coding agent (opencode, Claude Code or Codex) in a Docker container that only sees your project folder.
 # This isolates the agent from your Mac, but it is not a perfect sandbox (see SECURITY).
 # Requires macOS and Docker Desktop.
 #

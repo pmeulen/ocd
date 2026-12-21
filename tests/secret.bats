@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Tests ocd secret add | rm | list | enable | disable
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 # The cwd is an opencode project, so "ocd secret enable|disable" work on the opencode enable-list.
@@ -79,13 +80,13 @@ setup() {
     assert_success
     drop_shown_cmds
     [ "${lines[0]}" = "Secrets in the keychain, and the agents they are enabled for ($OCD_HOME/secrets.<agent>):" ]
-    [[ ${lines[1]} == "ENV VAR"*"KEYCHAIN ITEM"*"STORED"*"OPENCODE"*"CLAUDE"*"DESCRIPTION" ]]
+    [[ ${lines[1]} == "ENV VAR"*"KEYCHAIN ITEM"*"STORED"*"OPENCODE"*"CLAUDE"*"DESCRIPTION" ]] || fail "${lines[1]}"
     [ "${#lines[@]}" -eq 21 ]   # title + header + 18 variables + hint
-    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +yes\ +no\ +- ]]
-    [[ $output =~ GITHUB_TOKEN\ +ocd/github-token\ +yes\ +yes\ +- ]]
-    [[ $output =~ XAI_API_KEY\ +ocd/xai-api-key\ +no\ +yes\ +- ]]
-    [[ $output =~ ANTHROPIC_API_KEY\ +ocd/anthropic-api-key\ +no\ +no\ +no ]]
-    [[ $output =~ CLAUDE_CODE_OAUTH_TOKEN\ +ocd/claude-code-oauth-token\ +no\ +-\ +no ]]
+    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +yes\ +no\ +- ]] || fail "$output"
+    [[ $output =~ GITHUB_TOKEN\ +ocd/github-token\ +yes\ +yes\ +- ]] || fail "$output"
+    [[ $output =~ XAI_API_KEY\ +ocd/xai-api-key\ +no\ +yes\ +- ]] || fail "$output"
+    [[ $output =~ ANTHROPIC_API_KEY\ +ocd/anthropic-api-key\ +no\ +no\ +no ]] || fail "$output"
+    [[ $output =~ CLAUDE_CODE_OAUTH_TOKEN\ +ocd/claude-code-oauth-token\ +no\ +-\ +no ]] || fail "$output"
     assert_output_contains "run 'ocd secret add <ENV_VAR>' to store a value in the keychain"
 }
 
@@ -110,7 +111,7 @@ setup() {
     enable_secrets OPENAI_API_KEY
     run_ocd secret list
     assert_success
-    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +yes ]]
+    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +yes ]] || fail "$output"
 }
 
 @test "secret rm deletes the keychain item and disables the variable" {
@@ -121,7 +122,7 @@ setup() {
     assert_success
     assert_output_contains "deleted keychain item ocd/openai-api-key"
     assert_output_contains "disabled OPENAI_API_KEY for: opencode"
-    ! grep -q openai-api-key "$MOCK_DIR/keychain"
+    ! grep -q openai-api-key "$MOCK_DIR/keychain" || fail "not deleted: $(cat "$MOCK_DIR/keychain")"
     grep -q github-token "$MOCK_DIR/keychain"
     [ "$(cat "$OCD_HOME/secrets.opencode")" = "$(printf 'GITHUB_TOKEN\nXAI_API_KEY')" ]
 }
@@ -144,6 +145,7 @@ setup() {
     # Fail only the delete: the lookup before it runs first.
     security_bin=$SANDBOX_BIN/security
     rm "$security_bin"
+    # shellcheck disable=SC2016 # $1 and $@ are the wrapper script's own arguments
     printf '#!/bin/bash\nif [ "$1" = delete-generic-password ]; then echo "security: denied" >&2; exit 51; fi\nexec %q "$@"\n' \
         "$TESTS_DIR/mocks/security" > "$security_bin"
     chmod +x "$security_bin"
@@ -160,7 +162,8 @@ setup() {
     run_ocd secret rm OPENAI_API_KEY
     assert_success
     assert_output_contains "no keychain item ocd/openai-api-key"
-    [ -f "$OCD_HOME/secrets.opencode" ] && [ ! -s "$OCD_HOME/secrets.opencode" ]
+    [ -f "$OCD_HOME/secrets.opencode" ]
+    [ ! -s "$OCD_HOME/secrets.opencode" ]
 }
 
 @test "secret rm without an enable-list does not create one" {
@@ -173,8 +176,8 @@ setup() {
 @test "list and rm read the enable-list the same way as run" {
     printf '# my keys\n  OPENAI_API_KEY  # mine\nGITHUB_TOKEN # gh\n\n' > "$OCD_HOME/secrets.opencode"
     run_ocd secret list
-    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +yes ]]
-    [[ $output =~ GITHUB_TOKEN\ +ocd/github-token\ +no\ +yes ]]
+    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +yes ]] || fail "$output"
+    [[ $output =~ GITHUB_TOKEN\ +ocd/github-token\ +no\ +yes ]] || fail "$output"
     run_ocd secret rm OPENAI_API_KEY
     assert_success
     # only the line for OPENAI_API_KEY is gone; other lines and comments stay

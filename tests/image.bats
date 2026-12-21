@@ -61,6 +61,15 @@ setup() {
     [ "${CALL[${#CALL[@]}-1]}" = "$OCD_ROOT/claude" ]
 }
 
+@test "image build of a codex image uses the codex dir and name" {
+    run_ocd_tty "$(answers 3 alpine:3 '' '')" image build
+    assert_success
+    last_call docker build
+    assert_args -t ocd-codex-alpine-3
+    assert_args --label ocd.agent=codex
+    [ "${CALL[${#CALL[@]}-1]}" = "$OCD_ROOT/codex" ]
+}
+
 @test "image build passes the args after -- to docker build, before the context" {
     run_ocd_tty "$(answers '' '' '' '')" image build -- --progress plain
     assert_success

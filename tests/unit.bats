@@ -2,6 +2,7 @@
 # Unit tests: the lib/ functions, sourced directly instead of running bin/ocd.
 # Functions that call "die" exit, so they are called through bats' "run".
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 setup() {
@@ -14,6 +15,7 @@ setup() {
 
 @test "with -v a die in a command substitution shows the stack of its caller too" {
     inner() { die "it failed"; }
+    # shellcheck disable=SC2034 # x is only there to run inner in a command substitution
     outer() { local x; x=$(inner); }
     OCD_VERBOSE=1
     run outer
@@ -33,6 +35,7 @@ setup() {
     for ok in debian debian:stable ghcr.io/a/b:1.0 a/b@sha256:abc my_img.v2; do
         valid_image_name "$ok" || fail "rejected '$ok'"
     done
+    # shellcheck disable=SC2016 # 'a$b' is a literal $
     for bad in "" -x --privileged "a b" 'a;b' 'a$b' .a _a; do
         ! valid_image_name "$bad" || fail "accepted '$bad'"
     done
@@ -40,6 +43,7 @@ setup() {
 
 @test "requires_globals dies naming the caller and the global that was never set" {
     needs_x() { requires_globals SET_ONE UNSET_ONE; }
+    # shellcheck disable=SC2034 # read by requires_globals, by name
     SET_ONE=x
     run needs_x
     [ "$status" -eq 1 ]
@@ -48,12 +52,14 @@ setup() {
 
 @test "requires_globals accepts a global that is set but empty" {
     needs_x() { requires_globals EMPTY_ONE; }
+    # shellcheck disable=SC2034 # read by requires_globals, by name
     EMPTY_ONE=
     needs_x
 }
 
 @test "requires_globals accepts an empty array, and refuses an unset one" {
     needs_x() { requires_globals EMPTY_ARRAY; }
+    # shellcheck disable=SC2034 # read by requires_globals, by name
     EMPTY_ARRAY=()
     needs_x
     unset EMPTY_ARRAY
@@ -93,7 +99,7 @@ setup() {
     ln -s /somewhere/else "$lt"
     host_timezone "$lt"
     [ -z "$HOST_TZ" ] || fail "no zoneinfo/: got '$HOST_TZ'"
-    TZ= host_timezone "$lt"
+    TZ='' host_timezone "$lt"
     [ -z "$HOST_TZ" ] || fail "empty TZ: got '$HOST_TZ'"
 }
 
@@ -120,17 +126,24 @@ setup() {
     [ "$output" = "ocd: boom" ]
 }
 
+# shellcheck disable=SC2016 # '$HOME' is a literal $ that quote_cmd must quote
 @test "quote_cmd quotes only arguments the shell would interpret" {
     [ "$(quote_cmd docker run -e A=b -v /x:/y:ro img)" = "docker run -e A=b -v /x:/y:ro img" ]
     [ "$(quote_cmd -e COLORTERM= "" "a b" '{{.State}}' '$HOME' '~')" = "-e COLORTERM= '' 'a b' '{{.State}}' '\$HOME' '~'" ]
     [ "$(quote_cmd "it's")" = "'it'\\''s'" ]
 }
 
+# shellcheck disable=SC2016 # '$x' is a literal $ that must survive quoting
 @test "the quoted command line runs the same arguments" {
     local args=("a b" "" "it's" '$x' '*' 'c"d')
     eval "set -- $(quote_cmd "${args[@]}")"
-    [ $# -eq 6 ] && [ "$1" = "a b" ] && [ "$2" = "" ] && [ "$3" = "it's" ] \
-        && [ "$4" = '$x' ] && [ "$5" = '*' ] && [ "$6" = 'c"d' ]
+    [ $# -eq 6 ]
+    [ "$1" = "a b" ]
+    [ "$2" = "" ]
+    [ "$3" = "it's" ]
+    [ "$4" = '$x' ]
+    [ "$5" = '*' ]
+    [ "$6" = 'c"d' ]
 }
 
 @test "run_cmd shows the command on stderr, then runs it" {
@@ -207,6 +220,7 @@ setup() {
     [ "$status" -eq 36 ]
     [ "${lines[1]}" = "ocd: sh failed (exit status 36):" ]
     [ "${lines[2]}" = "ocd:   locked" ]
+    # shellcheck disable=SC2034 # read by is_verbose
     OCD_VERBOSE=1
     run run_expect 44 sh -c 'echo missing >&2; exit 44'
     [ "${lines[1]}" = "ocd: sh failed (exit status 44) (handled by ocd):" ]
@@ -223,9 +237,9 @@ setup() {
 
 @test "ask_yes_no" {
     ask_yes_no "Q?" y <<< ""
-    ! ask_yes_no "Q?" n <<< ""
+    ! ask_yes_no "Q?" n <<< "" || fail "empty answer to a default n was yes"
     ask_yes_no "Q?" n <<< "YES"
-    ! ask_yes_no "Q?" y <<< "No"
+    ! ask_yes_no "Q?" y <<< "No" || fail "'No' was yes"
     ask_yes_no "Q?" n < <(printf 'maybe\ny\n') 2>/dev/null
 }
 
@@ -284,7 +298,7 @@ setup() {
 }
 
 @test "all_data_subdirs has the subdirs of every agent" {
-    [ "$(all_data_subdirs)" = "data state cache claude" ]
+    [ "$(all_data_subdirs)" = "data state cache claude codex" ]
 }
 
 # ---- project.bash ----------------------------------------------------------------
@@ -317,14 +331,14 @@ setup() {
 
 @test "read_settings accepts only the keys it is given, and requires each" {
     printf 'image=ocd-img\n' > settings
-    ! read_settings settings image container
+    ! read_settings settings image container || fail "accepted a missing container"
     [ "$SETTINGS_ERROR" = "settings: missing 'container'" ] || fail "$SETTINGS_ERROR"
     write_settings "id=$TEST_ID
 image=ocd-img"
-    ! read_settings .ocd id
+    ! read_settings .ocd id || fail "accepted image in .ocd"
     [ "$SETTINGS_ERROR" = ".ocd: unknown setting 'image' (allowed: id)" ] || fail "$SETTINGS_ERROR"
     printf 'id=%s\nimage=ocd-img\ncontainer=c1\n' "$TEST_ID" > settings
-    ! read_settings settings image container
+    ! read_settings settings image container || fail "accepted id in settings"
     [ "$SETTINGS_ERROR" = "settings: unknown setting 'id' (allowed: image, container)" ] || fail "$SETTINGS_ERROR"
 }
 
@@ -332,16 +346,16 @@ image=ocd-img"
     write_settings "id=nope"
     run read_settings .ocd id     # run: a die would end the test's shell too
     [ "$status" -eq 1 ] && [ -z "$output" ] || fail "status $status: $output"
-    ! read_settings .ocd id
+    ! read_settings .ocd id || fail "accepted id=nope"
     [ "$SETTINGS_ERROR" = ".ocd: invalid id 'nope' (expected 32 hex characters)" ] || fail "$SETTINGS_ERROR"
     [ -z "$SETTINGS_ID$SETTINGS_IMAGE$SETTINGS_CONTAINER" ]
     ln -s .ocd link.ocd
-    ! read_settings link.ocd id
+    ! read_settings link.ocd id || fail "read through a symlink"
     [ "$SETTINGS_ERROR" = "link.ocd is a symlink; refusing to read it" ] || fail "$SETTINGS_ERROR"
-    ! read_settings "$PROJECT/none/.ocd" id
+    ! read_settings "$PROJECT/none/.ocd" id || fail "read a missing file"
     [ "$SETTINGS_ERROR" = "no .ocd file in $PROJECT/none" ] || fail "$SETTINGS_ERROR"
     rm .ocd
-    ! read_settings .ocd id
+    ! read_settings .ocd id || fail "read a removed file"
     [ "$SETTINGS_ERROR" = "no .ocd file in ." ] || fail "$SETTINGS_ERROR"
 }
 
@@ -378,7 +392,7 @@ image=ocd-img"
     read_settings settings image container
     [ "$SETTINGS_IMAGE" = my-img ]
     [ "$SETTINGS_CONTAINER" = my-ctr ]
-    ! grep -q '^agent=\|^base=' settings
+    ! grep -q '^agent=\|^base=' settings || fail "$(cat settings)"
 }
 
 @test "write_settings_file replaces a symlink instead of writing through it" {
@@ -386,16 +400,19 @@ image=ocd-img"
     ln -s target out.ocd
     write_project_id out.ocd "$PROJECT" "$TEST_ID"
     [ "$(cat target)" = keep ]
-    [ ! -L out.ocd ] && [ -f out.ocd ]
+    [ ! -L out.ocd ]
+    [ -f out.ocd ]
     # mv onto a symlink to a directory would move the file into that directory
     mkdir dir
     rm out.ocd
     ln -s dir out.ocd
     write_project_id out.ocd "$PROJECT" "$TEST_ID"
     [ -z "$(ls -A dir)" ]
-    [ ! -L out.ocd ] && [ -f out.ocd ]
+    [ ! -L out.ocd ]
+    [ -f out.ocd ]
     # no temp files left behind
-    [ "$(ls -A | grep -c '^out\.ocd')" -eq 1 ]
+    local files=(out.ocd*)
+    [ "${#files[@]}" -eq 1 ] || fail "${files[*]}"
 }
 
 @test "write_settings_file refuses a directory" {
@@ -439,19 +456,25 @@ image=ocd-img"
 
 @test "parse_image_info reads the fields in order; missing labels are empty" {
     parse_image_info 'true|claude|debian:stable|debian@sha256:abc|2026-11-20T10:11:12Z|shellcheck jq|ocd-x:latest'
-    [ "$IMG_MANAGED" = true ] && [ "$IMG_AGENT" = claude ] && [ "$IMG_BASE" = debian:stable ]
+    [ "$IMG_MANAGED" = true ]
+    [ "$IMG_AGENT" = claude ]
+    [ "$IMG_BASE" = debian:stable ]
     [ "$IMG_BASE_DIGEST" = debian@sha256:abc ]
     [ "$IMG_CREATED" = 2026-11-20T10:11:12Z ]
-    [ "$IMG_PACKAGES" = "shellcheck jq" ] && [ "$IMG_NAME" = ocd-x:latest ]
+    [ "$IMG_PACKAGES" = "shellcheck jq" ]
+    [ "$IMG_NAME" = ocd-x:latest ]
     [ "$IMG_STATE" = ok ]
     parse_image_info '<no value>||<no value>||2026-11-20T10:11:12Z|<no value>|<no value>'
-    [ -z "$IMG_MANAGED" ] && [ -z "$IMG_AGENT" ] && [ -z "$IMG_BASE" ]
-    [ -z "$IMG_PACKAGES" ] && [ -z "$IMG_NAME" ]
+    [ -z "$IMG_MANAGED" ]
+    [ -z "$IMG_AGENT" ]
+    [ -z "$IMG_BASE" ]
+    [ -z "$IMG_PACKAGES" ]
+    [ -z "$IMG_NAME" ]
     [ "$IMG_CREATED" = 2026-11-20T10:11:12Z ]
     [ "$IMG_STATE" = not-ocd ]
     parse_image_info 'true|claude|x||||'      # no ocd.image
     [ "$IMG_STATE" = not-ocd ]
-    parse_image_info 'true|codex|x||||ocd-x:latest'
+    parse_image_info 'true|nosuchagent|x||||ocd-x:latest'
     [ "$IMG_STATE" = unknown-agent ]
 }
 
@@ -459,13 +482,13 @@ image=ocd-img"
     valid_packages ''
     valid_packages 'shellcheck'
     valid_packages '  shellcheck  jq=1.7-1 libstdc++ py3-foo@edge perl:any 1:2.3~rc1 '
-    ! valid_packages 'jq;id'
-    ! valid_packages 'jq $(id)'
-    ! valid_packages '-y'
-    ! valid_packages 'a|b'
-    ! valid_packages "a'b"
+    local bad
+    # shellcheck disable=SC2016 # 'jq $(id)' is literal shell code that must be rejected
+    for bad in 'jq;id' 'jq $(id)' -y 'a|b' "a'b"; do
+        ! valid_packages "$bad" || fail "accepted '$bad'"
+    done
     cd "$BATS_TEST_TMPDIR" && touch libfoo
-    ! valid_packages 'lib*'
+    ! valid_packages 'lib*' || fail "accepted 'lib*'"
     [ "$(normalize_packages '  shellcheck   jq ')" = "shellcheck jq" ]
     [ -z "$(normalize_packages '  ')" ]
 }
@@ -519,6 +542,7 @@ image=ocd-img"
     [ "$(count_users ocd-x)" = 2 ]
     [ "$(count_users ocd-y:latest)" = 1 ]
     [ "$(count_users ocd-z)" = 0 ]
+    # shellcheck disable=SC2034 # read by count_users
     DATA_IDS=() DATA_STATUSES=() DATA_IMAGES=()
     [ "$(count_users ocd-x)" = 0 ]
 }
@@ -535,13 +559,16 @@ image=ocd-img"
 # ---- secrets.bash ----------------------------------------------------------------
 
 @test "secret_def maps known names of an agent and fails for unknown ones" {
-    secret_def opencode OPENCODE_API_KEY && [ "$DEF_KEY" = opencode-api-key ]
-    ! secret_def opencode PATH
-    ! secret_def opencode ""
-    ! secret_def opencode CLAUDE_CODE_OAUTH_TOKEN   # a claude secret
-    secret_def claude CLAUDE_CODE_OAUTH_TOKEN && [ "$DEF_KEY" = claude-code-oauth-token ]
-    secret_def claude ANTHROPIC_API_KEY && [ "$DEF_KEY" = anthropic-api-key ]
-    ! secret_def claude OPENCODE_API_KEY
+    secret_def opencode OPENCODE_API_KEY
+    [ "$DEF_KEY" = opencode-api-key ]
+    ! secret_def opencode PATH || fail "accepted PATH"
+    ! secret_def opencode "" || fail "accepted an empty name"
+    ! secret_def opencode CLAUDE_CODE_OAUTH_TOKEN || fail "accepted a claude secret for opencode"
+    secret_def claude CLAUDE_CODE_OAUTH_TOKEN
+    [ "$DEF_KEY" = claude-code-oauth-token ]
+    secret_def claude ANTHROPIC_API_KEY
+    [ "$DEF_KEY" = anthropic-api-key ]
+    ! secret_def claude OPENCODE_API_KEY || fail "accepted an opencode secret for claude"
 }
 
 @test "every secret has a unique name and keychain key" {
@@ -566,7 +593,7 @@ image=ocd-img"
 
 @test "enabled_secrets is empty without an enable-list" {
     [ "$(enabled_secrets opencode)" = "" ]
-    ! secret_enabled opencode A_KEY
+    ! secret_enabled opencode A_KEY || fail "enabled without an enable-list"
 }
 
 @test "enable_secret and disable_secret" {
@@ -575,14 +602,14 @@ image=ocd-img"
     secret_enabled opencode A_KEY
     secret_enabled opencode B_KEY
     disable_secret opencode A_KEY
-    ! secret_enabled opencode A_KEY
+    ! secret_enabled opencode A_KEY || fail "still enabled after disable"
     [ "$(cat "$SECRET_FILE")" = "$(printf '# keys\nB_KEY')" ]
 }
 
 @test "secret_enabled matches whole names only" {
     printf 'OPENAI_API_KEY\n' > "$SECRET_FILE"
-    ! secret_enabled opencode OPENAI
-    ! secret_enabled opencode AZURE_OPENAI_API_KEY
+    ! secret_enabled opencode OPENAI || fail "matched a prefix"
+    ! secret_enabled opencode AZURE_OPENAI_API_KEY || fail "matched a longer name"
 }
 
 @test "load_secrets exports values and fills SECRET_ARGS with names only" {
@@ -637,6 +664,7 @@ image=ocd-img"
 }
 
 @test "docker_run_args runs as the ocd user without a way to more privileges, in both modes" {
+    # shellcheck disable=SC2034 # read by docker_run_args
     PROJECT_DIR=$PROJECT PROJECT_CONTAINER=ocd-proj PROJECT_ID=$TEST_ID PROJECT_AGENT=opencode GITDIRS_PATHS=()
     local mode
     for mode in agent shell; do
@@ -672,16 +700,20 @@ image=ocd-img"
 @test "container_owner tells none, ours and foreign, and whether it runs" {
     PROJECT_ID=$TEST_ID
     container_owner ocd-proj "$PROJECT_ID"
-    [ "$CONTAINER_OWNER" = none ] && [ -z "$CONTAINER_RUNNING" ]
+    [ "$CONTAINER_OWNER" = none ]
+    [ -z "$CONTAINER_RUNNING" ]
     mock_running ocd-proj
     container_owner ocd-proj "$PROJECT_ID"
-    [ "$CONTAINER_OWNER" = ours ] && [ "$CONTAINER_RUNNING" = true ]
+    [ "$CONTAINER_OWNER" = ours ]
+    [ "$CONTAINER_RUNNING" = true ]
     mock_exited kept
     container_owner kept "$PROJECT_ID"
-    [ "$CONTAINER_OWNER" = ours ] && [ -z "$CONTAINER_RUNNING" ]
+    [ "$CONTAINER_OWNER" = ours ]
+    [ -z "$CONTAINER_RUNNING" ]
     mock_running other fedcba9876543210fedcba9876543210
     container_owner other "$PROJECT_ID"
-    [ "$CONTAINER_OWNER" = foreign ] && [ "$CONTAINER_RUNNING" = true ]
+    [ "$CONTAINER_OWNER" = foreign ]
+    [ "$CONTAINER_RUNNING" = true ]
     mock_running unlabelled "" ""
     container_owner unlabelled "$PROJECT_ID"
     [ "$CONTAINER_OWNER" = foreign ]
@@ -690,7 +722,8 @@ image=ocd-img"
     [ "$CONTAINER_OWNER" = foreign ]
     mock_exited unlabelled-stopped ""
     container_owner unlabelled-stopped "$PROJECT_ID"
-    [ "$CONTAINER_OWNER" = foreign ] && [ -z "$CONTAINER_RUNNING" ]
+    [ "$CONTAINER_OWNER" = foreign ]
+    [ -z "$CONTAINER_RUNNING" ]
 }
 
 @test "container_owner without a project id finds nothing ours" {
@@ -738,6 +771,7 @@ image=ocd-img"
 }
 
 @test "no escape codes when NO_COLOR is set" {
+    # shellcheck disable=SC2034 # read by use_color
     NO_COLOR=1
     [ "$(log hello 2>&1)" = "ocd: hello" ]
 }

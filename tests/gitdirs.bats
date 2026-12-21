@@ -313,10 +313,12 @@ ocd: found 1 new git repository since the last session, which the agent may have
 @test "new_git_dirs: no list marks nothing, an empty list marks everything" {
     load_libs
     new_git_dirs "$BATS_TEST_TMPDIR/none" .git 'a*/.git'
-    [ "${#GITDIRS_NEW[@]}" -eq 0 ] && [ "${#GITDIRS_OLD[@]}" -eq 2 ]
+    [ "${#GITDIRS_NEW[@]}" -eq 0 ]
+    [ "${#GITDIRS_OLD[@]}" -eq 2 ]
     : > "$BATS_TEST_TMPDIR/empty"
     new_git_dirs "$BATS_TEST_TMPDIR/empty" .git
-    [ "${GITDIRS_NEW[*]}" = .git ] && [ "${#GITDIRS_OLD[@]}" -eq 0 ]
+    [ "${GITDIRS_NEW[*]}" = .git ]
+    [ "${#GITDIRS_OLD[@]}" -eq 0 ]
     # A path is only known as a whole line, and * is not a pattern.
     printf 'ab/.git\nx/.git\n' > "$BATS_TEST_TMPDIR/list"
     new_git_dirs "$BATS_TEST_TMPDIR/list" 'a*/.git' x/.git b/.git

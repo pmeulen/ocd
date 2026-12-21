@@ -7,12 +7,14 @@
 # To install somewhere else, set OCD_HOME (an absolute path) for these scripts and
 # for ocd itself. OCD_HOME must be a real directory, not a symlink.
 #
-# Only bin/, lib/, completion/, opencode/ and claude/ are copied, plus the user documentation (README.md,
-# GETTING_STARTED.md, MANUAL.md, SECURITY.md) into docs/: these are "code" and are replaced as a whole on every update. Everything else in OCD_HOME (the secrets enable-lists, ...)
-# is the user's state and is not touched. OCD_HOME/VERSION records what was installed from where.
+# Only bin/, lib/, completion/ and the agent dirs (opencode/, claude/, codex/) are copied, plus the docs (README.md,
+# GETTING_STARTED.md, MANUAL.md, SECURITY.md, CHANGELOG.md) into docs/: these are "code" and are replaced as a whole
+# on every update. Everything else in OCD_HOME (the secrets enable-lists, ...) is the user's state and is not touched.
+# OCD_HOME/VERSION records what was installed from where.
 #
 # install.sh also creates ocd's agent configuration in OCD_HOME/config/opencode and
-# OCD_HOME/config/claude (see the <agent>_seed_config functions in lib/agents.bash). update.sh leaves it alone.
+# OCD_HOME/config/claude (see the <agent>_seed_config functions in lib/agents.bash; codex has none).
+# update.sh leaves it alone.
 #
 # The working tree is copied as it is, including uncommitted changes.
 
@@ -38,7 +40,7 @@ unset _self _link
 OCD_CODE_DIRS="bin lib completion docs $OCD_AGENTS" # what an installation consists of; the rest of DIR is state
 # The documentation that goes into DIR/docs, so that the notes of "ocd setup" can point to it
 # without needing the checkout.
-OCD_DOC_FILES="README.md GETTING_STARTED.md MANUAL.md SECURITY.md"
+OCD_DOC_FILES="README.md GETTING_STARTED.md MANUAL.md SECURITY.md CHANGELOG.md"
 
 usage() {
     sed -n '2,/^$/p' "$REPO/install.sh" | sed 's/^# \{0,1\}//' | while IFS= read -r line; do log "$line"; done

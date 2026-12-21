@@ -7,7 +7,7 @@ load test_helper
     for arg in help -h --help; do
         run_ocd "$arg"
         assert_success
-        assert_output_contains "ocd — run a coding agent (opencode or Claude Code) in a Docker container"
+        assert_output_contains "ocd — run a coding agent (opencode, Claude Code or Codex) in a Docker container"
         assert_output_contains "ocd secret list"
     done
 }
@@ -15,14 +15,17 @@ load test_helper
 @test "help shows the documentation in OCD_HOME, with ~ for HOME" {
     run_ocd help
     assert_output_contains "$OCD_HOME/docs/MANUAL.md"
+    # shellcheck disable=SC2016 # the help must not show an unexpanded $OCD
     refute_output_contains '$OCD'
     OCD_HOME="$HOME/inst" run_ocd help
+    # shellcheck disable=SC2088 # ocd shows HOME as ~
     assert_output_contains "~/inst/docs/SECURITY.md"
 }
 
 @test "a relative OCD_HOME is refused, also when it exists in the current directory" {
     mkdir -p "$PROJECT/rel/projects"
     for args in status run help "secret list"; do
+        # shellcheck disable=SC2086 # "secret list" is two words
         OCD_HOME=rel run_ocd $args
         [ "$status" -eq 1 ] || fail "ocd $args: $output"
         assert_output_contains "OCD_HOME must be an absolute path, not 'rel'"
@@ -36,6 +39,7 @@ load test_helper
 }
 
 @test "help goes to stdout, without the ocd: prefix" {
+    # shellcheck disable=SC2016 # $0 is expanded by the inner bash
     run /usr/bin/env PATH="$SANDBOX_BIN" /bin/bash -c '"$0" help 2>/dev/null' "$OCD_SCRIPT" </dev/null
     assert_success
     assert_output_contains "ocd secret list"
@@ -53,6 +57,7 @@ load test_helper
 }
 
 @test "an unknown command prints nothing on stdout" {
+    # shellcheck disable=SC2016 # $0 is expanded by the inner bash
     run /usr/bin/env PATH="$SANDBOX_BIN" /bin/bash -c '"$0" sheell 2>/dev/null' "$OCD_SCRIPT" </dev/null
     [ "$status" -eq 1 ]
     [ -z "$output" ] || fail "stdout: $output"
@@ -267,6 +272,7 @@ load test_helper
 @test "a flag reaches the command as one word, y or n" {
     load_libs
     cmd_shell() { printf '<%s>' "$@"; }
+    # shellcheck disable=SC2034 # read by cli_call
     OCD_PASSTHROUGH=()
     run cli_call shell "[dir] --root --privileged -- bash" --root
     [ "$output" = "<y><n>" ] || fail "$output"

@@ -2,6 +2,7 @@
 # Tests for install.sh and update.sh. They run on a copy of the checkout in the
 # sandbox ($REPO), so a test can change the "repo" without touching the real one.
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 setup() {
@@ -9,11 +10,12 @@ setup() {
     REPO=$SANDBOX_ROOT/repo
     mkdir -p "$REPO"
     cp -R "$OCD_ROOT/bin" "$OCD_ROOT/lib" "$OCD_ROOT/completion" "$OCD_ROOT/opencode" "$OCD_ROOT/claude" \
-        "$OCD_ROOT/install.sh" "$OCD_ROOT/update.sh" "$REPO/"
+        "$OCD_ROOT/codex" "$OCD_ROOT/install.sh" "$OCD_ROOT/update.sh" "$REPO/"
     echo "# readme" > "$REPO/README.md"
     echo "# getting started" > "$REPO/GETTING_STARTED.md"
     echo "# manual" > "$REPO/MANUAL.md"
     echo "# security" > "$REPO/SECURITY.md"
+    echo "# changelog" > "$REPO/CHANGELOG.md"
     DEST=$HOME/.ocd
     unset OCD_HOME
 }
@@ -23,10 +25,10 @@ run_update()  { run /usr/bin/env PATH="$SANDBOX_BIN" "$REPO/update.sh" "$@"; }
 
 assert_installed_from_repo() {
     local dir=${1:-$DEST} x
-    for x in bin lib completion opencode claude; do
+    for x in bin lib completion opencode claude codex; do
         diff -r "$REPO/$x" "$dir/$x" || fail "$dir/$x differs from the repo"
     done
-    for x in README.md GETTING_STARTED.md MANUAL.md SECURITY.md; do
+    for x in README.md GETTING_STARTED.md MANUAL.md SECURITY.md CHANGELOG.md; do
         diff "$REPO/$x" "$dir/docs/$x" || fail "$dir/docs/$x differs from the repo"
     done
     [ -f "$dir/VERSION" ] || fail "no $dir/VERSION"
@@ -35,12 +37,13 @@ assert_installed_from_repo() {
 
 refute_leftovers() {
     local dir=${1:-$DEST} left
-    left=$(ls -A "$dir" | grep '^\.ocd-' || true)
+    left=$(find "$dir" -mindepth 1 -maxdepth 1 -name '.ocd-*')
     [ -z "$left" ] || fail "leftover staging dirs in $dir: $left"
 }
 
 # ---- install.sh ----------------------------------------------------------------
 
+# shellcheck disable=SC2016 # literally $HOME and $PATH: the lines the user copies into ~/.zshrc
 @test "install into the default ~/.ocd" {
     run_install
     assert_success
@@ -58,7 +61,7 @@ refute_leftovers() {
     assert_success
     run /usr/bin/env PATH="$SANDBOX_BIN" "$DEST/bin/ocd" help
     assert_success
-    assert_output_contains "ocd — run a coding agent (opencode or Claude Code) in a Docker container"
+    assert_output_contains "ocd — run a coding agent (opencode, Claude Code or Codex) in a Docker container"
 }
 
 @test "install shows the commands it runs" {
@@ -281,10 +284,11 @@ password_of() { sed -n 's/.*"password": "\(.*\)".*/\1/p' "$1"; }
 @test "install creates the opencode config from the .dist files" {
     run_install
     assert_success
-    local c=$DEST/config/opencode
+    local c=$DEST/config/opencode files
     diff "$REPO/opencode/cli.json.dist" "$c/cli.json"
     diff "$REPO/opencode/opencode.jsonc.dist" "$c/opencode.jsonc"
-    [ "$(ls "$c" | sort | tr '\n' ' ')" = "cli.json opencode.jsonc service.json " ] || fail "$(ls "$c")"
+    files=$(cd "$c" && echo *)
+    [ "$files" = "cli.json opencode.jsonc service.json" ] || fail "$files"
 }
 
 @test "install copies opencode.json from ~/.config/opencode, next to opencode.jsonc" {
@@ -336,6 +340,7 @@ password_of() { sed -n 's/.*"password": "\(.*\)".*/\1/p' "$1"; }
     local one two
     one=$(password_of "$DEST/config/opencode/service.json")
     [[ $one =~ ^[A-Za-z0-9]{30,}$ ]] || fail "password: '$one'"
+    # shellcheck disable=SC2012 # ls -l shows the mode the same way on macOS and Linux; stat's options differ
     [ "$(ls -l "$DEST/config/opencode/service.json" | cut -c1-10)" = "-rw-------" ]
 
     OCD_HOME=$SANDBOX_ROOT/other run_install

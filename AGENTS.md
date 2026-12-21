@@ -44,7 +44,9 @@ show real problems in the design; fix the cause, don't work around the check.
 
 A change in behaviour comes with a test, and with updates to the docs it affects: the help text in `bin/ocd`, 
 [MANUAL.md](MANUAL.md), [GETTING_STARTED.md](GETTING_STARTED.md), [README.md](README.md),
-[DEVELOPMENT.md](DEVELOPMENT.md) (e.g. "Code layout") and [SECURITY.md](SECURITY.md).
+[DEVELOPMENT.md](DEVELOPMENT.md) (e.g. "Code layout") and [SECURITY.md](SECURITY.md). Add an entry under "Unreleased"
+in [CHANGELOG.md](CHANGELOG.md), written for the users of ocd: what they will notice, and what they have to do when
+they update.
 
 Before changing code that reads from the project (`.ocd`, paths, names), go through the checklist in "Everything in
 the project is untrusted" in [DEVELOPMENT.md](DEVELOPMENT.md). A guarantee or limitation you add to SECURITY.md needs

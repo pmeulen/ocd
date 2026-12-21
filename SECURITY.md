@@ -46,6 +46,10 @@ agent executes can do. E.g. running `npm install`.
 - **claude: the project's claude configuration, read-write.** Claude writes its configuration all the time, so every
   claude project gets its own copy. The agent can change it, but only for its own project, which it could do through
   the project's `.claude/settings.json` anyway.
+- **codex: the project's codex configuration, read-write.** Codex writes its configuration and login too, so every
+  codex project has its own `~/.codex`. The agent can change it, e.g. hooks or the `.env` that Codex loads when it
+  starts, but only for its own project. What the container needs is in the image (see
+  [Codex's own sandbox](#codexs-own-sandbox)).
 - **The API keys you enabled for the agent.** They are environment variables in the container, and the agent can
   read them. See [API keys](#api-keys).
 - **The network.** The container has full network access: the internet, your local network, and services on your
@@ -56,13 +60,14 @@ agent executes can do. E.g. running `npm install`.
 - The rest of your files: your home directory, `~/.ssh`, your other projects.
 - The project's ocd settings: the image to run, and with it the agent, and the container name. They are in the project
   data, not in the project (see [The .ocd file](#the-ocd-file)).
-- Your own agent configuration on the Mac: `~/.config/opencode`, `~/.claude` and `~/.claude.json` are never mounted
-  or copied into the container. ocd's opencode configuration is copied from `~/.config/opencode` once, at install,
-  except `service.json`, which holds the password of the opencode service on your Mac.
+- Your own agent configuration on the Mac: `~/.config/opencode`, `~/.claude`, `~/.claude.json` and `~/.codex` are
+  never mounted or copied into the container. ocd's opencode configuration is copied from `~/.config/opencode` once,
+  at install, except `service.json`, which holds the password of the opencode service on your Mac.
 - The macOS keychain. ocd reads the enabled API keys on the host and passes only their values.
 - The Docker socket: the agent can't start containers or change the mounts of its own.
 - The image itself: the container runs as a non-root user, and the image, including the `opencode` and `claude`
-  binaries, is owned by root. The agent can't replace or update itself; `ocd image rebuild` does that.
+  binaries and `codex` (in `/opt/codex`), is owned by root. The agent can't replace or update itself;
+  `ocd image rebuild` does that.
 - Root in the container. This doesn't depend on the base image:
   - The user is always one that ocd creates, with a group of its own. Never a user the base image already has: in
     some images that user may use `sudo` without a password (e.g. `vscode` in the devcontainers images). The build
@@ -79,6 +84,27 @@ agent executes can do. E.g. running `npm install`.
   You can become root in the container: `ocd shell --root` runs `docker exec -u 0` on your Mac, which the agent can't
   reach. That root process inherits the container's security options, so it has no capabilities either, unless you
   add `--privileged`. See "A root shell" in [What ocd does not protect](#what-ocd-does-not-protect).
+
+## Codex's own sandbox
+
+Codex normally runs every command in a sandbox of its own, made with
+[bubblewrap](https://github.com/containers/bubblewrap): a command can only write in the project, and has no network
+unless approved. Bubblewrap creates Linux user namespaces, and Docker's default
+[seccomp profile](https://docs.docker.com/engine/security/seccomp/) doesn't allow that in a container, not even with
+`CAP_SYS_ADMIN` (`pivot_root` is always denied). Allowing it would make much more of the Linux kernel reachable for
+everything in the container, also for the commands that Codex sandboxes. A bug in that part of the kernel is a way
+out of the container, into the Docker VM: to the containers of all projects, and to the folders Docker Desktop
+shares from your Mac.
+
+We chose not to weaken the Docker profile that `ocd` uses with Codex, and to turn Codex's own bubblewrap sandbox off
+(`sandbox_mode = "danger-full-access"` in `/etc/codex/config.toml`). The Docker container is the security boundary, 
+as for the other agents. This means that the commands Codex runs can use the network and write everything the agent can.
+
+This changes what Codex's approvals do. With its sandbox on, the default (`approval_policy = "on-request"`) asks
+before a command goes outside the sandbox: writing outside the project, or using the network. With the sandbox off
+there is no outside, so Codex runs every command without asking, except a forced `rm` (`rm -f`, `rm -rf`) and
+commands that match a `prompt` rule in Codex's own rules. Those rules are in the project data, like the rest of
+Codex's configuration, so the agent can change them too.
 
 ## The `.ocd` file
 
@@ -112,14 +138,14 @@ Use `ocd secret` to manage API keys, see [Secrets](MANUAL.md#secrets-api-keys). 
 keychain (instead of somewhere in a config in your home dir). ocd passes AP keys to `docker run` as bare `-e NAME`, so 
 the values don't show up in `ps` or your shell history. 
 
-Every agent type (OpenCode or Claude) has its own list of enabled keys, so a key enabled for OpenCode never reaches 
-Claude, and vice versa. `ocd secret add` enables a key for every agent that supports it, disable it with
+Every agent type (OpenCode, Claude or Codex) has its own list of enabled keys, so a key enabled for one agent never
+reaches another. `ocd secret add` enables a key for every agent that supports it, disable it with
 `ocd secret disable --agent <agent> <VAR>`.
 
 Inside the container an API key is an environment variable that agent can read (and send anywhere). 
 
-API keys you add through opencode's UI, or a claude `/login`, are stored in the project's agent data. The agent can
-read those too, and they are not in the keychain.
+API keys you add through opencode's UI, a claude `/login`, and Codex's sign-in (also an `OPENAI_API_KEY` that you
+accept there) are stored in the project's agent data. The agent can read those too, and they are not in the keychain.
 
 ## What ocd does not protect
 
@@ -162,5 +188,5 @@ read those too, and they are not in the keychain.
   enforces: don't count on it. Use `--privileged` only for a short look at a problem, and run nothing the agent
   could have changed.
 - **The base image.** The base image you choose runs with your project mounted. Use images you trust. The agent is
-  installed at build time with the official installers downloaded from opencode.ai and claude.ai using the tools in
-  the base image.
+  installed at build time with the official installers downloaded from opencode.ai, claude.ai and chatgpt.com using the 
+  tools in the base image.

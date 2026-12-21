@@ -51,10 +51,11 @@ build_context_should_be() {
 @test "usage is read from bin/ocd when started through a symlink" {
     mkdir -p "$SANDBOX_ROOT/usr/bin"
     ln -s "$SANDBOX_ROOT/install/bin/ocd" "$SANDBOX_ROOT/usr/bin/ocd"
+    # shellcheck disable=SC2034 # read by run_ocd (test_helper.bash)
     OCD_SCRIPT=$SANDBOX_ROOT/usr/bin/ocd
     run_ocd help
     assert_success
-    assert_output_contains "ocd — run a coding agent (opencode or Claude Code) in a Docker container"
+    assert_output_contains "ocd — run a coding agent (opencode, Claude Code or Codex) in a Docker container"
 }
 
 @test "a missing lib file is an error" {

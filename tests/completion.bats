@@ -75,13 +75,13 @@ assert_reply() {
     complete secret enable -
     assert_reply words --agent
     complete secret enable --agent ''
-    assert_reply words opencode claude
+    assert_reply words opencode claude codex
     # bash splits "--agent=c" at the "="; zsh doesn't.
     complete secret enable --agent = c
-    assert_reply words claude
+    assert_reply words claude codex
     complete secret enable --agent =
-    assert_reply words opencode claude
-    complete secret enable --agent=c
+    assert_reply words opencode claude codex
+    complete secret enable --agent=cl
     assert_reply words claude
     complete secret enable --agent claude -
     assert_reply none
@@ -125,9 +125,9 @@ assert_reply() {
 
 @test "every kind of argument can be completed" {
     load_libs
-    local row words spec desc kind
+    local row spec kind
     for row in "${CLI_COMMANDS[@]}"; do
-        IFS='|' read -r words spec desc <<< "$row"
+        IFS='|' read -r _ spec _ <<< "$row"
         cli_spec "$spec"
         for kind in ${SPEC_KINDS[@]+"${SPEC_KINDS[@]}"}; do
             declare -F "cli_complete_$kind" >/dev/null || fail "no cli_complete_$kind"
@@ -142,6 +142,7 @@ bash_complete() {
     local sh=$1 bin
     shift
     bin=$(dirname "$OCD_SCRIPT")
+    # shellcheck disable=SC2016 # the script is expanded by the inner shell
     run /usr/bin/env PATH="$bin:$SANDBOX_BIN" MOCK_DIR="$MOCK_DIR" "$sh" -c '
         . "$0"
         ! type compopt >/dev/null 2>&1 || compopt() { echo "$*" >> "$MOCK_DIR/compopt"; }
@@ -154,6 +155,7 @@ bash_complete() {
 
 # complete_spec <bash>: the "complete" line completion/ocd.bash registers in <bash>.
 complete_spec() {
+    # shellcheck disable=SC2016 # $0 is expanded by the inner shell
     run "$1" -c '. "$0"; complete -p ocd' "$OCD_ROOT/completion/ocd.bash"
     assert_success
 }

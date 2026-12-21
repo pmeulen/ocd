@@ -3,6 +3,7 @@
 # seeding its data dir, per-agent secrets and the setup questions. Opencode projects are
 # covered by the other files; here they only show up to check the agents stay apart.
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 # The settings in the project data of a claude project.
@@ -148,7 +149,8 @@ claude_project() {
     claude_project
     run_ocd run
     assert_success
-    [ -d "$(data_dir)/data" ] && [ -d "$(data_dir)/claude" ]
+    [ -d "$(data_dir)/data" ]
+    [ -d "$(data_dir)/claude" ]
 }
 
 # ---- secrets -------------------------------------------------------------------
@@ -162,7 +164,7 @@ claude_project() {
     run_ocd run
     assert_success
     grep -qx "CLAUDE_CODE_OAUTH_TOKEN=oauth-value" "$MOCK_DIR/run_env"
-    ! grep -q OPENAI_API_KEY "$MOCK_DIR/run_env"
+    ! grep -q OPENAI_API_KEY "$MOCK_DIR/run_env" || fail "OPENAI_API_KEY passed: $(cat "$MOCK_DIR/run_env")"
 }
 
 @test "an opencode project does not get the secrets enabled for claude" {
@@ -199,9 +201,9 @@ claude_project() {
     enable_secrets ANTHROPIC_API_KEY
     run_ocd secret list
     assert_success
-    [[ $output =~ CLAUDE_CODE_OAUTH_TOKEN\ +ocd/claude-code-oauth-token\ +no\ +-\ +yes\ +Claude\ Pro/Max\ subscription ]] || fail "$output"
-    [[ $output =~ ANTHROPIC_API_KEY\ +ocd/anthropic-api-key\ +no\ +yes\ +no ]] || fail "$output"
-    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +no\ +- ]] || fail "$output"
+    [[ $output =~ CLAUDE_CODE_OAUTH_TOKEN\ +ocd/claude-code-oauth-token\ +no\ +-\ +yes\ +-\ +Claude\ Pro/Max\ subscription ]] || fail "$output"
+    [[ $output =~ ANTHROPIC_API_KEY\ +ocd/anthropic-api-key\ +no\ +yes\ +no\ +- ]] || fail "$output"
+    [[ $output =~ OPENAI_API_KEY\ +ocd/openai-api-key\ +no\ +no\ +-\ +no ]] || fail "$output"
 }
 
 @test "secret list warns when claude has both the API key and the subscription token" {
@@ -259,9 +261,9 @@ image=ocd-claude-img"
 }
 
 @test "secret rejects an unknown agent" {
-    run_ocd secret enable --agent codex OPENAI_API_KEY
+    run_ocd secret enable --agent nosuchagent OPENAI_API_KEY
     [ "$status" -eq 1 ]
-    assert_output_contains "unknown agent 'codex'"
+    assert_output_contains "unknown agent 'nosuchagent'"
 }
 
 @test "secret enable and disable outside a project need --agent" {
@@ -270,7 +272,7 @@ image=ocd-claude-img"
     for sub in enable disable; do
         run_ocd secret $sub ANTHROPIC_API_KEY
         [ "$status" -eq 1 ]
-        assert_output_contains "not in an ocd project; tell which agent: ocd secret $sub --agent opencode|claude ANTHROPIC_API_KEY"
+        assert_output_contains "not in an ocd project; tell which agent: ocd secret $sub --agent opencode|claude|codex ANTHROPIC_API_KEY"
     done
 }
 
@@ -361,10 +363,10 @@ image=ocd-claude-img"
 
 @test "ask_agent asks again after an invalid answer" {
     load_libs
-    run ask_agent opencode <<< $'3\n1'
+    run ask_agent opencode <<< $'4\n1'
     [ "$status" -eq 0 ] || fail "$output"
-    [[ $output == *"'3' is not one of the choices"* ]] || fail "$output"
-    [[ $output == *"1) opencode"*"2) claude"*"Coding agent to run [1]"* ]] || fail "$output"
+    [[ $output == *"'4' is not one of the choices"* ]] || fail "$output"
+    [[ $output == *"1) opencode"*"2) claude"*"3) codex"*"Coding agent to run [1]"* ]] || fail "$output"
 }
 
 @test "setup takes the current agent from the current image" {

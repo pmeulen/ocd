@@ -22,7 +22,7 @@
 # "list" can be typed as "ls" (cli_word).
 CLI_COMMANDS=(
     "status|[dir]|Show the project's image (agent, base, build date) and whether its container runs"
-    "run|[dir] -- the agent|Run the project's agent (opencode or claude)"
+    "run|[dir] -- the agent|Run the project's agent (opencode, claude or codex)"
     "shell|[dir] --root --privileged -- bash|Open a shell in the project's container (--root: as root, in the running one)"
     "stop|[dir]|Stop the project's container (e.g. after a hung terminal); also ends \"ocd shell\" sessions"
     "setup|[dir]|Create or change the project's settings: choose or build its image"
@@ -474,8 +474,8 @@ cli_complete_filter() {
 }
 
 # Everything before the first "--" is for ocd itself: the command, its arguments and options.
-# Everything after "--" is forwarded untouched to the underlying tool (opencode or claude, bash,
-# or docker build), and only commands that have one accept it.
+# Everything after "--" is forwarded untouched to the underlying tool (the agent, bash, or docker
+# build), and only commands that have one accept it.
 main() {
     # Shell completion, for completion/ocd.bash and completion/ocd.zsh: never an error, never a
     # message. Before split_at_ddash: the "--" on the command line is part of what to complete.

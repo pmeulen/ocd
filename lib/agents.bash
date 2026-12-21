@@ -16,7 +16,7 @@
 # shellcheck disable=SC2034
 {
 # The coding agents ocd can run. Each has a directory in OCD_ROOT with its Dockerfile.
-OCD_AGENTS="opencode claude"
+OCD_AGENTS="opencode claude codex"
 DEFAULT_AGENT=opencode # proposed when building a new image
 OPENCODE_CONFIG_DIR="$HOME/.config/opencode" # The user's own opencode configuration: install.sh seeds ocd's from it
 OCD_OPENCODE_CONFIG="$OCD_HOME/config/opencode" # ocd's opencode configuration, mounted read-only in the containers
@@ -248,4 +248,46 @@ claude_setup_notes() {
     log "    then: ocd secret add CLAUDE_CODE_OAUTH_TOKEN (the token starts with sk-ant-oat)"
     log "  - API billing: ocd secret add ANTHROPIC_API_KEY (used instead of the subscription when both are set)"
     log "* New projects start with the settings in $OCD_CLAUDE_CONFIG"
+}
+
+# ---- codex ---------------------------------------------------------------------------------
+#
+# Codex keeps all its state in CODEX_HOME (~/.codex): config.toml, which it rewrites itself
+# (folder trust, notices, /model), the login (auth.json), sessions and history. As with claude
+# the whole directory is per project and writable, and starts empty.
+#
+# What running in the container needs (Codex's own sandbox - bwrap - off, no update check, no
+# background daemon) is not ocd's configuration but part of the image: codex/config.toml becomes
+# /etc/codex/config.toml, the lowest layer of Codex's configuration. So there is nothing to seed,
+# and installations from before codex was supported need nothing from install.sh.
+#
+# A Codex login is per project. Codex refreshes it and rewrites auth.json as it goes. A refresh token
+# can be used only once: copies of one login in several projects would log each other out, and one
+# shared, writable login would let the agent of one project swap in another account for all of them.
+
+codex_seed_config() { :; }
+
+codex_data_subdirs() { printf '%s' codex; }
+
+codex_seed_data() { :; }
+
+# codex_run_args <home> <data dir>: ~/.codex is Codex's default CODEX_HOME, so no variable
+# is needed.
+codex_run_args() {
+    local home=$1 data=$2
+    # shellcheck disable=SC2034 # read by docker_run_args (lib/cmd_run.bash)
+    AGENT_ARGS+=(-v "$data/codex:$home/.codex")
+}
+
+# The ChatGPT browser login can't work here: its callback listens on 127.0.0.1 inside the
+# container, where the Mac's browser can't reach it, so login must use the device code flow.
+codex_setup_notes() {
+    log "Codex's data (sessions, history, config.toml, the login in auth.json) is stored in"
+    log "$1/codex, outside the project. The id in .ocd is the key to it:"
+    echo >&2
+    log "* Don't commit .ocd (add it to your .gitignore), or at least keep the repository private"
+    log "* Codex asks you to log in once per project; the login is kept in the project's data:"
+    log "  - ChatGPT plan: choose 'Sign in with Device Code' (the browser sign-in can't reach the"
+    log "    container). Turn on device code login in ChatGPT's security settings first."
+    log "  - API billing: ocd secret add OPENAI_API_KEY; Codex offers it on its sign-in screen"
 }

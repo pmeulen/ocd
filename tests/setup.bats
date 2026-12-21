@@ -220,7 +220,8 @@ container=ocd-proj"
     assert_success
     assert_output_contains "$PROJECT/.ocd is a symlink; it will be replaced by a regular file"
     [ "$(cat "$HOME/victim")" = "my shell settings" ]
-    [ ! -L "$PROJECT/.ocd" ] && [ -f "$PROJECT/.ocd" ]
+    [ ! -L "$PROJECT/.ocd" ]
+    [ -f "$PROJECT/.ocd" ]
     [ "$(setting image)" = ocd-img ]
 }
 
@@ -230,7 +231,8 @@ container=ocd-proj"
     run_ocd_tty "$(answers '' '' y)" setup
     assert_success
     [ ! -e "$HOME/created" ]
-    [ ! -L "$PROJECT/.ocd" ] && [ -f "$PROJECT/.ocd" ]
+    [ ! -L "$PROJECT/.ocd" ]
+    [ -f "$PROJECT/.ocd" ]
 }
 
 # ---- container name collisions -------------------------------------------------

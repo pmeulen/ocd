@@ -57,8 +57,8 @@ In a default installation both code and state are in `~/.ocd`.
   3. **Commands**: `cli` (the command table, argument parsing, help, completion, dispatch) and one
      `cmd_<command>.bash` per command. Commands read `PROJECT_*`, never set it. `ocd setup` creates a project rather
      than using one, so it keeps its own values until it writes the settings and `.ocd`.
-- `<agent>/` (`opencode/`, `claude/`) — the agent's Dockerfile (also the build context) and its default
-  configuration (`*.dist`).
+- `<agent>/` (`opencode/`, `claude/`, `codex/`) — the agent's Dockerfile (also the build context) and its default
+  configuration (`*.dist`; codex's `config.toml` goes into the image).
 - `completion/` — the bash and zsh wrappers around `ocd __complete`.
 - `install.sh`, `update.sh` — install or update ocd in `~/.ocd`.
 - `README.md`, `GETTING_STARTED.md`, `MANUAL.md`, `SECURITY.md` — user documentation, also installed for the
@@ -82,7 +82,7 @@ The `lib/` files only define constants and functions, so tests can source them a
   time, so rebuild is also how it is updated.
 - **Container**: one per project, `docker run --rm`, gone when the agent exits. Its `ocd.project` label is how ocd
   recognises the project's own container.
-- **Agent**: opencode or claude, read from the image's labels.
+- **Agent**: opencode, claude or codex, read from the image's labels.
 - **Secrets**: API keys in the keychain, enabled per agent. Only those in `OCD_SECRET_DEFS` exist for ocd.
 
 Everything ocd creates carries the label `ocd.managed=true`, so `ocd prune` finds it without a list of its own.
@@ -121,11 +121,12 @@ malicious git configuration like git hooks that exploit the host when git used w
 Everything that differs per agent is a set of `<agent>_*` functions in `lib/agents.bash`, called through `agent_call`
 (the list is at the top of that file). The differences come from how the agents work: opencode only reads its
 configuration, so ocd's copy is shared and mounted read-only; claude rewrites files next to its settings, so each
-project gets its own copy of the templates.
+project gets its own copy of the templates. codex rewrites its configuration too, so each project has its own; what
+the container needs is built into the image (`/etc/codex/config.toml`), so it has no configuration in `OCD_HOME`.
 
 Adding an agent touches `OCD_AGENTS` and its functions in `lib/agents.bash`, an `<agent>/` directory with its
 Dockerfile, and the agents column of `OCD_SECRET_DEFS`. A unit test checks that every agent has every function and a
-Dockerfile. Both Dockerfiles install the same packages, so a project can switch agent without changing its base image.
+Dockerfile. All Dockerfiles install the same packages, so a project can switch agent without changing its base image.
 
 ### Command line and output
 Everything before the first `--` is for ocd, everything after it goes untouched to the agent, bash or
@@ -203,10 +204,14 @@ To test with the macOS bash when a newer one comes first on PATH: `PATH=/bin:/us
 the installer on a copy of the checkout. Tests named "KNOWN ISSUE" describe desired behaviour and are skipped until
 fixed.
 
+Bats fails a test on a failing command as `set -e` would, so it misses a failing `! cmd`, a failure before the last
+`&&` of a list, and on bash 3.2 a failing `[[ ]]` or `(( ))`: end such an assertion with `|| fail "<message>"` (see
+`fail` in `tests/test_helper.bash`).
+
 ## Lint
 ```sh
 shellcheck -s bash -x bin/ocd lib/*.bash completion/ocd.bash install.sh update.sh tests/mocks/* tests/test_helper.bash \
-    tests/run dev/check
+    tests/*.bats tests/run dev/check
 ```
 
 `dev/check` runs this; add a new shell script to the list there. Keep the code clean. Fix every `shellcheck` finding.
@@ -222,3 +227,8 @@ OCD_PROJECT_ARG=
 A directive before a `{ ... }` group covers the group; one before the first command of a file covers the whole file,
 so don't put one there by accident. Prefer rewriting the code when that makes it clearer, e.g.
 `{ [ a ] && [ b ]; } || die ...` instead of `[ a ] && [ b ] || die ...` (SC2015).
+
+ShellCheck reads a `.bats` file as one script whose tests run in order, but bats runs each test on its own, after
+`setup`. So a variable that one test changes and another reads (SC2030, SC2031), and a function such as `is_tty` that a
+later test defines again (SC2329), are false positives. A `.bats` file that has them disables these three for the
+whole file, in a directive above `load test_helper`.

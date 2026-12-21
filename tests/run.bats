@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Tests ocd run and ocd shell: the docker run / exec command lines.
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 @test "without .ocd, ocd run fails with a hint to run setup" {
@@ -56,10 +57,10 @@ load test_helper
     local expected=(
         --rm -it --init --name ocd-proj --hostname ocd-sandbox --user ocd
         --security-opt no-new-privileges --cap-drop ALL --pids-limit 4096
-        --label ocd.managed=true --label ocd.project=$TEST_ID --label ocd.agent=opencode
-        -e HOME=$h -e TERM=xterm-test -e COLORTERM= -e TERM_PROGRAM= -e TZ=UTC
-        -v $p:$p -w $p -v $OCD_HOME/config/opencode:$h/.config/opencode:ro
-        -v $d/data:$h/.local/share/opencode -v $d/state:$h/.local/state/opencode -v $d/cache:$h/.cache/opencode
+        --label ocd.managed=true --label "ocd.project=$TEST_ID" --label ocd.agent=opencode
+        -e "HOME=$h" -e TERM=xterm-test -e COLORTERM= -e TERM_PROGRAM= -e TZ=UTC
+        -v "$p:$p" -w "$p" -v "$OCD_HOME/config/opencode:$h/.config/opencode:ro"
+        -v "$d/data:$h/.local/share/opencode" -v "$d/state:$h/.local/state/opencode" -v "$d/cache:$h/.cache/opencode"
         ocd-img
     )
     # empty values (COLORTERM=) survive: compare the joined strings
@@ -90,6 +91,7 @@ load test_helper
 }
 
 @test "TERM defaults to xterm-256color" {
+    # shellcheck disable=SC2016 # expanded by the inner bash
     /usr/bin/env -u TERM /bin/bash -c '[ -z "${TERM+x}" ]' \
         || skip "this /bin/bash sets TERM=dumb itself when TERM is unset"
     ready_project
@@ -249,7 +251,7 @@ load test_helper
     last_call docker run
     assert_args -e OPENCODE_API_KEY
     assert_args -e GITHUB_TOKEN
-    ! grep -q s3cret "$MOCK_DIR/calls"
+    ! grep -q s3cret "$MOCK_DIR/calls" || fail "value in argv: $(cat "$MOCK_DIR/calls")"
     grep -qx "OPENCODE_API_KEY=oc_sk_s3cret" "$MOCK_DIR/run_env"
     grep -qx "GITHUB_TOKEN=ghp_token" "$MOCK_DIR/run_env"
 }

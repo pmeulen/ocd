@@ -3,9 +3,8 @@
 # a run, moved/copied projects, ocd setup's id, ocd project list and ocd prune.
 # The interactive parts are called as functions with is_tty replaced, like in unit.bats.
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
-
-OTHER_ID=fedcba9876543210fedcba9876543210
 
 setup() {
     setup_sandbox
@@ -16,6 +15,7 @@ setup() {
 check_here() {
     locate_project
     load_project
+    # shellcheck disable=SC2034 # read by claim_project
     PROJECT_AGENT=opencode    # use_project_image takes it from the image
     claim_project
 }

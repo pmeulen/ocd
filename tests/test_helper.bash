@@ -93,12 +93,13 @@ run_ocd_tty() {
     run python3 "$BATS_TEST_DIRNAME/pty_run.py" "$input" /usr/bin/env PATH="$SANDBOX_BIN" "$OCD_SCRIPT" "$@"
 }
 
-# Copy ocd's installed files (bin, lib, completion, opencode, claude) to <dir> and use that copy
-# for run_ocd, e.g. to test the install layout or a missing file.
+# Copy ocd's installed files (bin, lib, completion, opencode, claude, codex) to <dir> and use that
+# copy for run_ocd, e.g. to test the install layout or a missing file.
 use_install_copy() {
     local dir=$1
     mkdir -p "$dir"
-    cp -R "$OCD_ROOT/bin" "$OCD_ROOT/lib" "$OCD_ROOT/completion" "$OCD_ROOT/opencode" "$OCD_ROOT/claude" "$dir/"
+    cp -R "$OCD_ROOT/bin" "$OCD_ROOT/lib" "$OCD_ROOT/completion" "$OCD_ROOT/opencode" "$OCD_ROOT/claude" \
+        "$OCD_ROOT/codex" "$dir/"
     OCD_SCRIPT=$dir/bin/ocd
 }
 
@@ -178,6 +179,7 @@ mock_remove_delay() { echo "$1" > "$MOCK_DIR/remove_delay"; }
 mock_keychain()  { printf 'ocd\t%s\t%s\n' "$1" "$2" >> "$MOCK_DIR/keychain"; }
 enable_secrets() { printf '%s\n' "$@" >> "$OCD_HOME/secrets.opencode"; }
 enable_claude_secrets() { printf '%s\n' "$@" >> "$OCD_HOME/secrets.claude"; }
+enable_codex_secrets() { printf '%s\n' "$@" >> "$OCD_HOME/secrets.codex"; }
 
 # A project with valid settings and an existing (opencode) image: ready for "ocd" / "ocd shell".
 ready_project() {
@@ -188,6 +190,11 @@ ready_project() {
 
 # ---- assertions ----------------------------------------------------------------
 
+# Bats fails a test on a failing command the way "set -e" does, so it misses a failing assertion
+# that is negated (! cmd), that is followed by && (only the last command of a && list counts),
+# or, on bash 3.2, that is a [[ ]] or (( )) other than the test's last command. Write such an
+# assertion as "<assertion> || fail <message>", and split a && chain into one assertion per
+# line. ShellCheck only warns about the "!" (SC2314).
 fail() { printf '%s\n' "$@" >&2; return 1; }
 
 assert_success() {

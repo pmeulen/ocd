@@ -1,0 +1,22 @@
+# Codex's system configuration in ocd's codex images: /etc/codex/config.toml, copied in by
+# codex/Dockerfile. It is the lowest configuration layer: a project's own ~/.codex/config.toml
+# (in its ocd project data) can override every value here. What is here is what running in an
+# ocd container needs; see https://developers.openai.com/codex/config-reference
+
+# Codex's own sandbox runs every command in bubblewrap, which needs unprivileged user
+# namespaces. Docker's default seccomp profile doesn't allow them (not even with CAP_SYS_ADMIN:
+# pivot_root is always denied), so every sandboxed command would fail. Allowing them would widen
+# the kernel's attack surface for everything in the container. The container is the sandbox,
+# as for the other agents (see SECURITY.md). Approvals stay at Codex's default (on-request),
+# which without the sandbox only asks before a forced rm and commands that match a prompt rule.
+sandbox_mode = "danger-full-access"
+
+# Codex is root-owned in the image and updated with "ocd image rebuild"; it can't update itself.
+check_for_update_on_startup = false
+
+[features]
+# The background app-server daemon would copy Codex into CODEX_HOME (the project data, which
+# the agent can write), run it from there instead of the root-owned copy in the image, and
+# update that copy from the internet every hour. Without it the app-server runs inside the
+# codex process and ends with it, as the container does.
+daemon_auto_start = false

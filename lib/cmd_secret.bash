@@ -175,7 +175,7 @@ cmd_secret_list() {
     secret_list
     echo >&2
     log "run 'ocd secret add <ENV_VAR>' to store a value in the keychain, and" \
-        "'ocd secret enable|disable [--agent opencode|claude] <ENV_VAR>' to choose the agents that get it"
+        "'ocd secret enable|disable [--agent ${OCD_AGENTS// /|}] <ENV_VAR>' to choose the agents that get it"
 }
 
 # ocd secret add|rm <VAR>
@@ -198,7 +198,7 @@ secret_toggle() {
         # "|| exit 1": a die in the subshell has said what went wrong.
         agent=$(secret_project_agent) || exit 1
         [ -n "$agent" ] \
-            || die "not in an ocd project; tell which agent: ocd secret $sub --agent opencode|claude $name"
+            || die "not in an ocd project; tell which agent: ocd secret $sub --agent ${OCD_AGENTS// /|} $name"
         from=" (the agent of this project)"
     fi
     secret_def "$agent" "$name" \

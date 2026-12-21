@@ -6,7 +6,7 @@
 # was built, so docker itself is the database: a project's settings only name the image, and the
 # agent, the base and when it was built are read from the image.
 #   ocd.managed       true: an ocd image (also what "ocd prune" looks for)
-#   ocd.agent         the agent installed in it: opencode or claude
+#   ocd.agent         the agent installed in it: one of OCD_AGENTS (opencode, claude, codex)
 #   ocd.base          the base image as the user named it (e.g. debian:stable); rebuild pulls it
 #                     again, unless it was built or tagged locally (see base_pulled)
 #   ocd.base.digest   which version of the base it was built on: the base's repo digest
@@ -33,7 +33,7 @@
 # is never built twice from different recipes: "build" only creates new names, and "rebuild"
 # only rebuilds an existing image from its own labels.
 
-# Docker build context of <agent> (OCD_ROOT is set by bin/ocd: the directory ocd is installed in): $OCD_ROOT/opencode or $OCD_ROOT/claude.
+# Docker build context of <agent> (OCD_ROOT is set by bin/ocd: the directory ocd is installed in): $OCD_ROOT/<agent>.
 agent_build_dir() { printf '%s' "$OCD_ROOT/$1"; }
 
 # check_build_context <agent>: the agent's build context must contain the Dockerfile.

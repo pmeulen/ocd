@@ -43,7 +43,8 @@ Unexpected new git repositories in your project are a security red flag.
 - **Commit on your Mac.** In the container, git can show the history and changes (`git status`, `diff`, `log`,
   `show`, `blame`), but it can't commit, stage, stash, check out, create branches, fetch or pull: that fails with
   "Read-only file system", for the agent and in `ocd shell` alike. Agents will try; your project's `AGENTS.md` or
-  `CLAUDE.md` can tell them not to commit.
+  `CLAUDE.md` can tell them not to commit. For the same reason Codex's managed worktrees (`codex --worktree`, or
+  when you ask Codex for a new worktree) don't work: `git worktree add` writes in `.git`.
 - **Set up repositories on your Mac**, e.g. `git init` or `git clone` in the project, and then restart ocd. A
   repository created in the container stays writable until the next start.
 - **New repositories are marked.** ocd keeps the list of the repositories at the last start (in the
@@ -134,6 +135,7 @@ copied (see [Moved and copied projects](#moved-and-copied-projects)).
 Starts the agent in the project's container. The options after `--` are passed to the agent, e.g.:
 - opencode: `ocd run -- --continue`
 - claude: `ocd run -- --resume`
+- codex: `ocd run -- resume`
 - with a project directory: `ocd run ~/workspace/myproject -- --resume`
 
 When `ocd run` finds the project's container already running, it asks whether to stop it and start a new one. The
@@ -190,8 +192,8 @@ extra packages.
 `ocd image build [-- <docker build options>]`
 
 Builds a new ocd image. It asks:
-1. **Coding agent**: opencode (1) or Claude Code (2). This is the agent that `ocd` installs in the image. Defaults to
-   opencode.
+1. **Coding agent**: opencode (1), Claude Code (2) or Codex (3). This is the agent that `ocd` installs in the image.
+   Defaults to opencode.
 2. **Base image to build on**: the image that the new image is based on (`FROM <base image>`). Defaults to
    `debian:stable`. Choose a base image that has the development tools that the agent needs for your projects (see
    [Base image requirements](#base-image-requirements)). ocd offers to pull it when it is not available locally. Using
@@ -249,9 +251,9 @@ to the underlying tool, when the ocd command supports this: `ocd run` (the agent
 ## Secrets (API keys)
 
 API keys are stored in the macOS login keychain (service `ocd`), and `ocd` passes them into the container as
-environment variables on every run. Every agent has its own enable-list, `$OCD_HOME/secrets.opencode` and
-`$OCD_HOME/secrets.claude`, so a key enabled for one agent never reaches the other: a project's agent is the agent of
-its image, which only `ocd setup` changes. The keychain items are shared:
+environment variables on every run. Every agent has its own enable-list, `$OCD_HOME/secrets.opencode`,
+`$OCD_HOME/secrets.claude` and `$OCD_HOME/secrets.codex`, so a key enabled for one agent never reaches another: a
+project's agent is the agent of its image, which only `ocd setup` changes. The keychain items are shared:
 `ANTHROPIC_API_KEY` is one item, whether you enable it for opencode, claude or both.
 
 The agent can read the keys you enable for it, so only enable the keys it needs, and prefer keys you can revoke
@@ -268,8 +270,8 @@ Storing a key and choosing the agents that get it are separate steps:
   agent and deletes its keychain item.
 - `ocd secret enable OPENCODE_API_KEY` / `ocd secret disable OPENCODE_API_KEY` — add the variable to, or remove it
   from, the enable-list of one agent; the keychain item stays. They work on the agent of the project in the current
-  directory. Outside a project, or for the other agent, add `--agent opencode` or `--agent claude` after
-  `enable` or `disable`.
+  directory. Outside a project, or for another agent, add `--agent opencode`, `--agent claude` or `--agent codex`
+  after `enable` or `disable`.
 - `ocd secret list` — lists the environment variables ocd supports (the hardcoded `OCD_SECRET_DEFS` map in
   `lib/secrets.bash`), the keychain item each one maps to, whether it is stored, whether each agent has it enabled
   (`-` when the agent doesn't support it), and what it is for.
@@ -301,6 +303,24 @@ why `ocd secret add` doesn't enable one of them for claude while the other is en
 Without either, `/login` inside the container works too, but the login is stored in that project's data only: you'd
 have to log in for every project.
 
+### Codex
+
+Codex keeps its login in the project's data (`auth.json` in its `~/.codex`, see [Project data](#project-data)), so you
+sign in once per project. The first `ocd run` of a codex project shows Codex's sign-in screen:
+
+- **ChatGPT plan**: choose **Sign in with Device Code**, open the link on your Mac and enter the code. Turn on device
+  code login in your ChatGPT security settings first (for a workspace, an admin must enable this). The browser sign-in
+  ("Sign in with ChatGPT") doesn't work: its callback listens on `localhost` inside the container, which your Mac's
+  browser can't reach. Codex keeps the login fresh as you use it.
+- **API billing**: `ocd secret add OPENAI_API_KEY` with a key from https://platform.openai.com. Codex offers it on its
+  sign-in screen ("Detected OPENAI_API_KEY"); when you accept it, Codex stores the key in the project's data. A new
+  key in the keychain therefore only reaches a project after you sign out in Codex (`/logout`) and in again. The key
+  is enabled for opencode too; to keep it for one agent: `ocd secret disable --agent opencode OPENAI_API_KEY`.
+
+There is no way to sign in once for all codex projects, as `CLAUDE_CODE_OAUTH_TOKEN` does for claude: Codex replaces
+its refresh token every time it refreshes the login, so copies of one login in several projects sign each other out,
+and one login that every project can write would let the agent of one project replace it for all of them.
+
 ## Agent configuration
 
 All agent configuration is stored under `~/.ocd` (`OCD_HOME`).
@@ -308,15 +328,17 @@ All agent configuration is stored under `~/.ocd` (`OCD_HOME`).
 A project's session data and the configuration that the agent writes is stored under `~/.ocd/projects/<project-id>`, so
 this is isolated per project (see [Project data](#project-data)).
 
-Agents use the configuration from `~/.ocd/config/<opencode|claude>` that was created by `install.sh`. You can change
-this configuration by editing the files in `~/.ocd/config/<opencode|claude>`; ocd and `update.sh` never change them.
-How this configuration is used depends on the agent:
+opencode and claude use the configuration from `~/.ocd/config/<opencode|claude>` that was created by `install.sh`. You
+can change this configuration by editing the files in `~/.ocd/config/<opencode|claude>`; ocd and `update.sh` never
+change them. Codex has no configuration in `~/.ocd`. How the configuration is used depends on the agent:
   - **opencode**'s configuration is mounted read-only in all opencode containers, so changes to `~/.ocd/config/opencode`
     are seen by all opencode projects, and the agent can't change them.
   - **claude**'s configuration in `~/.ocd/config/claude` is a set of templates. Each claude project gets its own copy,
     made the first time the project is set up for claude, and that copy is mounted read-write in the container. This is
     because the claude agent stores project specific configuration in its `claude.json` and `settings.json`. Changes to
     the templates are only seen by projects that are set up after the change.
+  - **codex** writes needs to write to its configuration, so each codex project has its own, mounted read-write, 
+    starting empty. What running in an ocd container needs is built into the codex image (see [Codex configuration](#codex-configuration)).
 
 ### OpenCode configuration
 
@@ -353,6 +375,27 @@ That directory starts as a copy of the templates in `~/.ocd/config/claude` (`$OC
   Put what you want in every new claude project here, e.g. `model`, `permissions` or `env`. See
   https://docs.claude.com/en/docs/claude-code/settings
 
+### Codex configuration
+
+Codex keeps all its state in one directory (`CODEX_HOME`, normally `~/.codex`): `config.toml`, which Codex also writes
+itself (the folders you trust, `/model`), the login (`auth.json`), sessions and history. Every codex project gets its
+own, writable, directory in its [project data](#project-data), mounted as the container's `~/.codex`. It starts
+empty; add your own settings to its `config.toml`, or change them in Codex. See: 
+https://developers.openai.com/codex/config-reference
+
+The codex image has Codex's system configuration, `/etc/codex/config.toml` (`codex/config.toml` in ocd). It holds
+what running in an ocd container needs:
+- `sandbox_mode = "danger-full-access"`: Codex's own sandbox is off. It runs every command in bubblewrap (`bwrap`), 
+   which Docker doesn't allow in `ocd` container setup. Making `bwrap` work would mean allowing more access to the
+   Linux kernel, so this is a security tradeoff. We chose to keep the container the sandbox. See:
+  [SECURITY.md](SECURITY.md#codexs-own-sandbox)). Approvals (`approval_policy`) are Codex's default, which without its sandbox means that Codex 
+   runs commands without asking, except a forced `rm`.
+- `check_for_update_on_startup = false`: Codex is updated with `ocd image rebuild`.
+- `daemon_auto_start = false` (in `[features]`): no background app-server. It would copy Codex into the project data
+  and update that copy from the internet.
+
+This is the lowest layer of Codex's configuration: the project's own `~/.codex/config.toml` overrides it.
+
 ## Project data
 
 The agent data of a project is kept outside the project, in `$OCD_HOME/projects/<id>`. `<id>` is a random 128-bit id
@@ -364,6 +407,8 @@ repositories. It has a subdirectory per agent:
 - claude: `claude/`: Claude Code's whole configuration directory (sessions, history, settings, `/login` credentials),
   created from the templates when the project is set up for claude (see
   [Claude Code configuration](#claude-code-configuration)).
+- codex: `codex/`: Codex's whole `CODEX_HOME` (sessions, history, `config.toml`, the login in `auth.json`), see
+  [Codex configuration](#codex-configuration).
 
 Next to them, `settings` holds the project's settings (see [The .ocd file](#the-ocd-file)), `path` records the project
 directory (see [Moved and copied projects](#moved-and-copied-projects)) and `git-repos` the `.git` paths at the last
@@ -380,7 +425,8 @@ project whose recorded path is another directory, ocd first asks whether the pro
   agent in that repository your other project's history (see [SECURITY.md](SECURITY.md#the-ocd-file)).
 
 Claude Code files its sessions under the path of the project directory. After a move its history is still there, but
-`claude --resume` only lists the sessions recorded at the new path.
+`claude --resume` only lists the sessions recorded at the new path. Codex records the folders you trust by their path,
+so after a move it asks again.
 
 ### Labels and cleaning up
 
@@ -415,7 +461,7 @@ it, so Docker itself is ocd's record of the images; there is no separate list to
 | Label | Value |
 |---|---|
 | `ocd.managed` | `true` |
-| `ocd.agent` | the agent in the image: `opencode` or `claude` |
+| `ocd.agent` | the agent in the image: `opencode`, `claude` or `codex` |
 | `ocd.base` | the base image as you named it, e.g. `debian:stable` |
 | `ocd.base.digest` | the version of the base image it was built on: its repo digest, e.g. `debian@sha256:...`  |
 |       | (or its image id when it has none)|
@@ -478,7 +524,7 @@ ocd image build        # choose my-base as the base image
   `ENV PATH=...`), not in root's home. The `ENV` of your base image is kept in the ocd image.
 - To update: rebuild your base image, then the ocd image with `ocd image rebuild <image>`. For a new version of the
   agent only the second is needed: ocd doesn't pull a base image you built, it uses it as it is.
-- The same base image works for both agents, and outside ocd (e.g. in CI or a devcontainer).
+- The same base image works for all agents, and outside ocd (e.g. in CI or a devcontainer).
 
 ### Extra packages
 

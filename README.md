@@ -8,6 +8,7 @@ can run coding agents for different projects without them interfering with each 
 agents are:
 1. [OpenCode](https://opencode.ai)
 2. [Claude Code](https://claude.com/claude-code) CLI
+3. [Codex](https://developers.openai.com/codex/cli) CLI from OpenAI
 
 ## Why
 
@@ -43,8 +44,8 @@ visible, so you can review on your Mac them before you commit them or run the co
 
 ## Is it for me?
 
-`ocd` is for you if you use OpenCode or Claude Code on a Mac, and you want the agent and any code and tools that it
-executes to only reach the project it works on, without having to set up a container for every project by hand.
+`ocd` is for you if you use OpenCode, Claude Code or Codex on a Mac, and you want the agent and any code and tools that
+it executes to only reach the project it works on, without having to set up a container for every project by hand.
 
 It is not for you if you need:
 - **Linux or Windows as the host.** ocd only supports macOS with Docker Desktop.
@@ -63,4 +64,5 @@ It is not for you if you need:
   agent.
 - [MANUAL.md](MANUAL.md): all commands and options, and how ocd keeps projects, images, secrets and agent data.
 - [SECURITY.md](SECURITY.md): what the agent can and can't reach, and what is left for you to watch out for.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version, and what to do when you update.
 - [DEVELOPMENT.md](DEVELOPMENT.md): for working on ocd itself.

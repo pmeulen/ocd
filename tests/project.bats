@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Tests which directory is the project directory, and which directories ocd refuses to mount as project directory.
 
+# shellcheck disable=SC2030,SC2031,SC2329 # bats runs each test on its own, after setup (see "Lint" in DEVELOPMENT.md)
 load test_helper
 
 @test "the current directory is the project" {
@@ -89,7 +90,7 @@ load test_helper
 # refused_dir <dir> <message part>: "ocd status" in <dir> refuses it.
 refused_dir() {
     mkdir -p "$1"
-    cd "$1"
+    cd "$1" || return 1
     run_ocd status
     [ "$status" -eq 1 ] || fail "$1 not refused: $output"
     assert_output_contains "$1 can't be a project directory$2"

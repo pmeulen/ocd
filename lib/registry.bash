@@ -13,8 +13,11 @@
 #   cache/    opencode: mounted as ~/.cache/opencode
 #   claude/   claude: mounted as CLAUDE_CONFIG_DIR (~/.claude). Claude keeps everything there:
 #             .claude.json, settings.json, credentials, sessions, history
-# (the <agent>_data_subdirs in lib/agents.bash). claude/ is mounted read-write, so the agent can
-# write next to settings, path and git-repos: no agent's data subdir may have one of their names.
+#   codex/    codex: mounted as CODEX_HOME (~/.codex). Codex keeps everything there:
+#             config.toml, auth.json (the login), sessions, history
+# (the <agent>_data_subdirs in lib/agents.bash). claude/ and codex/ are mounted read-write, so the
+# agent can write next to settings, path and git-repos: no agent's data subdir may have one of
+# their names.
 #
 # Only the subdirs of the project's agent are created, when they are missing. A project
 # that switches to an image with another agent (ocd setup) keeps the data of the other one.

@@ -5,7 +5,7 @@
 # Every agent has its own enable-list ($OCD_HOME/secrets.<agent>), so a key enabled for
 # one agent never reaches the other. That matters for claude: with both ANTHROPIC_API_KEY
 # and CLAUDE_CODE_OAUTH_TOKEN set it uses the API key (pay per use), not the subscription.
-# The keychain items themselves are shared: ANTHROPIC_API_KEY is one item for both agents.
+# The keychain items themselves are shared: ANTHROPIC_API_KEY is one item for every agent.
 
 # The secrets ocd can pass to the containers, as "<ENV_VAR>:<keychain key>:<agents>:<description>".
 # <agents> is a comma separated list of the agents the variable is offered to. The description
@@ -26,7 +26,7 @@ OCD_SECRET_DEFS=(
     "GOOGLE_GENERATIVE_AI_API_KEY:google-generative-ai-api-key:opencode:"
     "GROQ_API_KEY:groq-api-key:opencode:"
     "MISTRAL_API_KEY:mistral-api-key:opencode:"
-    "OPENAI_API_KEY:openai-api-key:opencode:"
+    "OPENAI_API_KEY:openai-api-key:opencode,codex:OpenAI API key (sk-...); codex: offered on its sign-in screen, then kept in the project's data"
     "PERPLEXITY_API_KEY:perplexity-api-key:opencode:"
     "XAI_API_KEY:xai-api-key:opencode:"
 )

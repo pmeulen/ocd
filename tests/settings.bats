@@ -197,6 +197,7 @@ container=ocd-proj"
 @test "image values that could be docker options or shell code are rejected" {
     local bad
     write_settings
+    # shellcheck disable=SC2016 # 'x$(id)' is literal shell code that must be rejected
     for bad in "--privileged" "-v/:/host" 'x;rm' 'x$(id)' "" '.hidden'; do
         set_project_settings "image=$bad
 container=ocd-proj"
